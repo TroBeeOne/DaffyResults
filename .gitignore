@@ -1,0 +1,16 @@
+# Build output (also embeds local user paths)
+bin/
+obj/
+*.vsix
+
+# Visual Studio
+.vs/
+*.user
+*.suo
+
+# Kept local for now
+/FINDINGS.md
+
+# Decompiled from SSMS's own SQLEditors.dll (Microsoft's content); reference only, not needed to build
+/SQLEditors.h
+/SQLEditors.vsct

@@ -1,0 +1,126 @@
+<?xml version="1.0" encoding="utf-8"?>
+<CommandTable xmlns="http://schemas.microsoft.com/VisualStudio/2005-10-18/CommandTable" xmlns:xs="http://www.w3.org/2001/XMLSchema">
+  <Extern href="stdidcmd.h" />
+  <Extern href="vsshlids.h" />
+  <Include href="KnownImageIds.vsct" />
+
+  <Commands package="guidResultsHistoryPackage">
+    <Groups>
+      <Group guid="guidResultsHistoryCmdSet" id="grpView" priority="0x0600">
+        <Parent guid="guidSHLMainMenu" id="IDM_VS_MENU_VIEW" />
+      </Group>
+      <Group guid="guidResultsHistoryCmdSet" id="grpTools" priority="0x0600">
+        <Parent guid="guidSHLMainMenu" id="IDM_VS_MENU_TOOLS" />
+      </Group>
+    </Groups>
+
+    <Buttons>
+      <!-- Per-query-window toggle, next to Results to Text / Grid / File (SQL Editor toolbar and Query > Results To). -->
+      <Button guid="guidResultsHistoryCmdSet" id="cmdToggleWindow" priority="0x0004" type="Button">
+        <Parent guid="guidSqlQueryEditorGroup" id="IDG_SQLWB_SQL_EXEC_RESULTS" />
+        <Icon guid="ImageCatalogGuid" id="History" />
+        <CommandFlag>IconIsMoniker</CommandFlag>
+        <CommandFlag>DynamicVisibility</CommandFlag>
+        <CommandFlag>DefaultInvisible</CommandFlag>
+        <CommandFlag>TogglePatternAvailable</CommandFlag>
+        <Strings>
+          <ButtonText>Results History</ButtonText>
+          <ToolTipText>Results History: keep a copy of this query window's results</ToolTipText>
+          <CanonicalName>.ResultsHistory.Toggle</CanonicalName>
+          <LocCanonicalName>.ResultsHistory.Toggle</LocCanonicalName>
+        </Strings>
+      </Button>
+
+      <Button guid="guidResultsHistoryCmdSet" id="cmdShowWindow" priority="0x0100" type="Button">
+        <Parent guid="guidResultsHistoryCmdSet" id="grpView" />
+        <Icon guid="ImageCatalogGuid" id="History" />
+        <CommandFlag>IconIsMoniker</CommandFlag>
+        <Strings>
+          <ButtonText>Results History</ButtonText>
+          <CanonicalName>.ResultsHistory.ShowWindow</CanonicalName>
+          <LocCanonicalName>.ResultsHistory.ShowWindow</LocCanonicalName>
+        </Strings>
+      </Button>
+
+      <!-- Global kill switch (also on Tools > Options > Results History). -->
+      <Button guid="guidResultsHistoryCmdSet" id="cmdToggleEnabled" priority="0x0100" type="Button">
+        <Parent guid="guidResultsHistoryCmdSet" id="grpTools" />
+        <CommandFlag>TextChanges</CommandFlag>
+        <Strings>
+          <ButtonText>Results History Enabled</ButtonText>
+          <CanonicalName>.ResultsHistory.ToggleEnabled</CanonicalName>
+          <LocCanonicalName>.ResultsHistory.ToggleEnabled</LocCanonicalName>
+        </Strings>
+      </Button>
+
+      <!-- Not on any menu; callable by name (keyboard binding / automation). -->
+      <Button guid="guidResultsHistoryCmdSet" id="cmdCloseAll" priority="0x0100" type="Button">
+        <Parent guid="guidResultsHistoryCmdSet" id="grpTools" />
+        <CommandFlag>CommandWellOnly</CommandFlag>
+        <Strings>
+          <ButtonText>Results History: Close All Tabs</ButtonText>
+          <CanonicalName>.ResultsHistory.CloseAll</CanonicalName>
+          <LocCanonicalName>.ResultsHistory.CloseAll</LocCanonicalName>
+        </Strings>
+      </Button>
+
+      <!-- Test hooks: enabled only when SSMS is started with RESULTSHISTORY_TESTHOOKS=1. -->
+      <Button guid="guidResultsHistoryCmdSet" id="cmdTestFail" priority="0x0101" type="Button">
+        <Parent guid="guidResultsHistoryCmdSet" id="grpTools" />
+        <CommandFlag>CommandWellOnly</CommandFlag>
+        <Strings>
+          <ButtonText>Results History Test: Fail Next Captures</ButtonText>
+          <CanonicalName>.ResultsHistory.TestFailCaptures</CanonicalName>
+          <LocCanonicalName>.ResultsHistory.TestFailCaptures</LocCanonicalName>
+        </Strings>
+      </Button>
+      <Button guid="guidResultsHistoryCmdSet" id="cmdTestSlow" priority="0x0102" type="Button">
+        <Parent guid="guidResultsHistoryCmdSet" id="grpTools" />
+        <CommandFlag>CommandWellOnly</CommandFlag>
+        <Strings>
+          <ButtonText>Results History Test: Slow Background Copy</ButtonText>
+          <CanonicalName>.ResultsHistory.TestSlowCopy</CanonicalName>
+          <LocCanonicalName>.ResultsHistory.TestSlowCopy</LocCanonicalName>
+        </Strings>
+      </Button>
+      <Button guid="guidResultsHistoryCmdSet" id="cmdTestDump" priority="0x0103" type="Button">
+        <Parent guid="guidResultsHistoryCmdSet" id="grpTools" />
+        <CommandFlag>CommandWellOnly</CommandFlag>
+        <Strings>
+          <ButtonText>Results History Test: Dump State</ButtonText>
+          <CanonicalName>.ResultsHistory.TestDumpState</CanonicalName>
+          <LocCanonicalName>.ResultsHistory.TestDumpState</LocCanonicalName>
+        </Strings>
+      </Button>
+      <Button guid="guidResultsHistoryCmdSet" id="cmdTestCloseFirst" priority="0x0104" type="Button">
+        <Parent guid="guidResultsHistoryCmdSet" id="grpTools" />
+        <CommandFlag>CommandWellOnly</CommandFlag>
+        <Strings>
+          <ButtonText>Results History Test: Close First Tab</ButtonText>
+          <CanonicalName>.ResultsHistory.TestCloseFirstTab</CanonicalName>
+          <LocCanonicalName>.ResultsHistory.TestCloseFirstTab</LocCanonicalName>
+        </Strings>
+      </Button>
+    </Buttons>
+  </Commands>
+
+  <Symbols>
+    <GuidSymbol name="guidResultsHistoryPackage" value="{8d2f6a1c-5b3e-4f7a-9c10-2e4d6b8a0f13}" />
+    <GuidSymbol name="guidResultsHistoryCmdSet" value="{c3e5a7b9-2d4f-4a6c-8e1b-3f5d7c9e1a24}">
+      <IDSymbol name="grpView" value="0x1000" />
+      <IDSymbol name="grpTools" value="0x1001" />
+      <IDSymbol name="cmdToggleWindow" value="0x0100" />
+      <IDSymbol name="cmdShowWindow" value="0x0101" />
+      <IDSymbol name="cmdToggleEnabled" value="0x0102" />
+      <IDSymbol name="cmdCloseAll" value="0x0103" />
+      <IDSymbol name="cmdTestFail" value="0x0200" />
+      <IDSymbol name="cmdTestSlow" value="0x0201" />
+      <IDSymbol name="cmdTestDump" value="0x0202" />
+      <IDSymbol name="cmdTestCloseFirst" value="0x0203" />
+    </GuidSymbol>
+    <!-- From SSMS 22 SQLEditors.dll Menus.ctmenu: the "Results To" group. -->
+    <GuidSymbol name="guidSqlQueryEditorGroup" value="{33f13ac3-80bb-4ecb-85bc-225435603a5e}">
+      <IDSymbol name="IDG_SQLWB_SQL_EXEC_RESULTS" value="0x0063" />
+    </GuidSymbol>
+  </Symbols>
+</CommandTable>

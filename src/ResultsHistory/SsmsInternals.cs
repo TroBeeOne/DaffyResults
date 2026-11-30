@@ -1,0 +1,163 @@
+using System;
+using System.Collections;
+using System.Collections.Specialized;
+using System.Linq;
+using System.Linq.Expressions;
+using System.Reflection;
+
+namespace ResultsHistory
+{
+    /// <summary>
+    /// The ONLY place that knows SSMS 22 internal type and member names (verified in Phase 0, see FINDINGS.md).
+    /// Everything is resolved once; if anything is missing the extension goes inert with one notice.
+    /// </summary>
+    internal sealed class SsmsInternals
+    {
+        public const string EditorTypeName = "Microsoft.SqlServer.Management.UI.VSIntegration.Editors.SqlScriptEditorControl";
+        private const string ResultsControlTypeName = "Microsoft.SqlServer.Management.UI.VSIntegration.Editors.DisplaySQLResultsControl";
+        private const string GridPageTypeName = "Microsoft.SqlServer.Management.UI.VSIntegration.Editors.GridResultsTabPage";
+        private const string ContainerTypeName = "Microsoft.SqlServer.Management.QueryExecution.ResultSetAndGridContainer";
+        private const string ResultSetTypeName = "Microsoft.SqlServer.Management.QueryExecution.QEResultSet";
+        private const string SqlExecTypeName = "Microsoft.SqlServer.Management.QueryExecution.QESQLExec";
+        private const string CompletedArgsTypeName = "Microsoft.SqlServer.Management.QueryExecution.ScriptExecutionCompletedEventArgs";
+        private const string StorageViewIfaceName = "Microsoft.SqlServer.Management.UI.Grid.IStorageView";
+        private const string DataStorageIfaceName = "Microsoft.SqlServer.Management.UI.Grid.IDataStorage";
+
+        private const BindingFlags Inst = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
+
+        private FieldInfo _editorResultsControl;      // SqlScriptEditorControl.m_sqlResultsControl
+        private EventInfo _completedEvent;            // DisplaySQLResultsControl.ScriptExecutionCompleted
+        private PropertyInfo _execMode;               // DisplaySQLResultsControl.SqlExecutionMode
+        private FieldInfo _gridPage;                  // DisplaySQLResultsControl.m_gridResultsPage
+        private FieldInfo _containers;                // GridResultsTabPage.m_gridContainers
+        private PropertyInfo _containerResultSet;     // ResultSetAndGridContainer.QEResultSet
+        private PropertyInfo _rsColumnNames, _rsTotalRows, _rsDataCols, _rsTotalCols;
+        private FieldInfo _rsStorage;                 // QEResultSet.m_storage
+        private FieldInfo _execTextSpan;              // QESQLExec.textSpan
+        private PropertyInfo _completedResult;        // ScriptExecutionCompletedEventArgs.ExecutionResult
+
+        // Resolved lazily from the first real storage object (assembly loads late).
+        private Func<object, object> _getStorageView;
+        private Func<object, long, int, string> _getCellString;
+
+        public Type CompletedHandlerType => _completedEvent.EventHandlerType;
+
+        public static SsmsInternals TryCreate(Type editorType, out string error)
+        {
+            try
+            {
+                var asm = editorType.Assembly;
+                Type T(string n) => asm.GetType(n, throwOnError: false) ?? throw new MissingMemberException("type " + n);
+                FieldInfo F(Type t, string n) => FindField(t, n) ?? throw new MissingMemberException(t.Name + "." + n);
+                PropertyInfo P(Type t, string n) => FindProp(t, n) ?? throw new MissingMemberException(t.Name + "." + n);
+
+                var rcType = T(ResultsControlTypeName);
+                var rsType = T(ResultSetTypeName);
+                var x = new SsmsInternals
+                {
+                    _editorResultsControl = F(editorType, "m_sqlResultsControl"),
+                    _completedEvent = FindEvent(rcType, "ScriptExecutionCompleted") ?? throw new MissingMemberException(rcType.Name + ".ScriptExecutionCompleted"),
+                    _execMode = P(rcType, "SqlExecutionMode"),
+                    _gridPage = F(rcType, "m_gridResultsPage"),
+                    _containers = F(T(GridPageTypeName), "m_gridContainers"),
+                    _containerResultSet = P(T(ContainerTypeName), "QEResultSet"),
+                    _rsColumnNames = P(rsType, "ColumnNames"),
+                    _rsTotalRows = P(rsType, "TotalNumberOfRows"),
+                    _rsDataCols = P(rsType, "NumberOfDataColumns"),
+                    _rsTotalCols = P(rsType, "TotalNumberOfColumns"),
+                    _rsStorage = F(rsType, "m_storage"),
+                    _execTextSpan = F(T(SqlExecTypeName), "textSpan"),
+                    _completedResult = P(T(CompletedArgsTypeName), "ExecutionResult"),
+                };
+                if (x._completedEvent.GetAddMethod(true) == null || x._completedEvent.GetRemoveMethod(true) == null)
+                    throw new MissingMemberException("ScriptExecutionCompleted add/remove");
+                error = null;
+                return x;
+            }
+            catch (Exception ex)
+            {
+                error = ex.Message;
+                return null;
+            }
+        }
+
+        public object GetResultsControl(object editor) => _editorResultsControl.GetValue(editor);
+
+        public void AddCompleted(object resultsControl, Delegate handler) => _completedEvent.GetAddMethod(true).Invoke(resultsControl, new object[] { handler });
+        public void RemoveCompleted(object resultsControl, Delegate handler) => _completedEvent.GetRemoveMethod(true).Invoke(resultsControl, new object[] { handler });
+
+        public string GetExecutionMode(object resultsControl) => _execMode.GetValue(resultsControl, null)?.ToString();
+
+        public string GetExecutionResult(EventArgs e) => _completedResult.GetValue(e, null)?.ToString();
+
+        /// <summary>The exact text SSMS executed (selection or whole script), from the QESQLExec sender.</summary>
+        public string GetExecutedText(object sqlExec)
+        {
+            if (sqlExec == null) return null;
+            var f = FindField(sqlExec.GetType(), "textSpan");
+            var span = (f ?? _execTextSpan).GetValue(sqlExec);
+            return span == null ? null : FindProp(span.GetType(), "Text")?.GetValue(span, null) as string;
+        }
+
+        /// <summary>One entry per result set of the last execution, in SSMS's order.</summary>
+        public IList GetContainers(object resultsControl)
+        {
+            var page = _gridPage.GetValue(resultsControl);
+            return page == null ? null : (IList)_containers.GetValue(page);
+        }
+
+        public object GetResultSet(object container) => _containerResultSet.GetValue(container, null);
+        public string[] GetColumnNames(object rs) => ((StringCollection)_rsColumnNames.GetValue(rs, null)).Cast<string>().ToArray();
+        public long GetTotalRows(object rs) => (long)_rsTotalRows.GetValue(rs, null);
+        public int GetDataColumnCount(object rs) => (int)_rsDataCols.GetValue(rs, null);
+
+        /// <summary>
+        /// A NEW storage view with its own file reader and cursor, so reading never disturbs the grid.
+        /// The caller must Dispose it, and must not hold it once SSMS starts its next execution.
+        /// </summary>
+        public object OpenOwnView(object rs)
+        {
+            var storage = _rsStorage.GetValue(rs);
+            if (storage == null) return null;
+            if (_getStorageView == null)
+            {
+                var iface = storage.GetType().GetInterface(DataStorageIfaceName) ?? throw new MissingMemberException(DataStorageIfaceName);
+                var m = iface.GetMethod("GetStorageView") ?? throw new MissingMemberException(DataStorageIfaceName + ".GetStorageView");
+                var p = Expression.Parameter(typeof(object));
+                _getStorageView = Expression.Lambda<Func<object, object>>(
+                    Expression.Convert(Expression.Call(Expression.Convert(p, iface), m), typeof(object)), p).Compile();
+            }
+            var view = _getStorageView(storage);
+            if (view != null && _getCellString == null)
+            {
+                var iface = view.GetType().GetInterface(StorageViewIfaceName) ?? throw new MissingMemberException(StorageViewIfaceName);
+                var m = iface.GetMethod("GetCellDataAsString", new[] { typeof(long), typeof(int) }) ?? throw new MissingMemberException(StorageViewIfaceName + ".GetCellDataAsString");
+                var pv = Expression.Parameter(typeof(object)); var pr = Expression.Parameter(typeof(long)); var pc = Expression.Parameter(typeof(int));
+                _getCellString = Expression.Lambda<Func<object, long, int, string>>(
+                    Expression.Call(Expression.Convert(pv, iface), m, pr, pc), pv, pr, pc).Compile();
+            }
+            return view;
+        }
+
+        /// <summary>Read one cell (storage column index, i.e. 0 = first data column) as SSMS's display string.</summary>
+        public string ReadCell(object view, long row, int col) => _getCellString(view, row, col);
+
+        private static FieldInfo FindField(Type t, string name)
+        {
+            for (; t != null; t = t.BaseType) { var f = t.GetField(name, Inst | BindingFlags.DeclaredOnly); if (f != null) return f; }
+            return null;
+        }
+
+        private static PropertyInfo FindProp(Type t, string name)
+        {
+            for (; t != null; t = t.BaseType) { var p = t.GetProperty(name, Inst | BindingFlags.DeclaredOnly); if (p != null) return p; }
+            return null;
+        }
+
+        private static EventInfo FindEvent(Type t, string name)
+        {
+            for (; t != null; t = t.BaseType) { var e = t.GetEvent(name, Inst | BindingFlags.DeclaredOnly); if (e != null) return e; }
+            return null;
+        }
+    }
+}

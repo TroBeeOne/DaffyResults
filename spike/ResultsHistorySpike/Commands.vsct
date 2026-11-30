@@ -1,0 +1,87 @@
+<?xml version="1.0" encoding="utf-8"?>
+<CommandTable xmlns="http://schemas.microsoft.com/VisualStudio/2005-10-18/CommandTable" xmlns:xs="http://www.w3.org/2001/XMLSchema">
+  <Extern href="stdidcmd.h" />
+  <Extern href="vsshlids.h" />
+  <Include href="KnownImageIds.vsct" />
+
+  <Commands package="guidSpikePackage">
+    <Groups>
+      <Group guid="guidSpikeCmdSet" id="grpToolsSpike" priority="0x0600">
+        <Parent guid="guidSHLMainMenu" id="IDM_VS_MENU_TOOLS" />
+      </Group>
+    </Groups>
+
+    <Buttons>
+      <!-- Phase 0 Q6: placed in SSMS's own "Results To" group (SQL Editor toolbar + Query > Results To). -->
+      <Button guid="guidSpikeCmdSet" id="cmdToggleHistory" priority="0x0004" type="Button">
+        <Parent guid="guidSqlQueryEditorGroup" id="IDG_SQLWB_SQL_EXEC_RESULTS" />
+        <Icon guid="ImageCatalogGuid" id="History" />
+        <CommandFlag>IconIsMoniker</CommandFlag>
+        <CommandFlag>DynamicVisibility</CommandFlag>
+        <CommandFlag>DefaultInvisible</CommandFlag>
+        <CommandFlag>TogglePatternAvailable</CommandFlag>
+        <Strings>
+          <ButtonText>Results History (spike)</ButtonText>
+          <CanonicalName>.RHSpike.ToggleHistory</CanonicalName>
+          <LocCanonicalName>.RHSpike.ToggleHistory</LocCanonicalName>
+        </Strings>
+      </Button>
+
+      <Button guid="guidSpikeCmdSet" id="cmdProbe" priority="0x0100" type="Button">
+        <Parent guid="guidSpikeCmdSet" id="grpToolsSpike" />
+        <Strings>
+          <ButtonText>RH Spike: Probe Active Query Window</ButtonText>
+          <CanonicalName>.RHSpike.Probe</CanonicalName>
+          <LocCanonicalName>.RHSpike.Probe</LocCanonicalName>
+        </Strings>
+      </Button>
+
+      <Button guid="guidSpikeCmdSet" id="cmdToggleResultsPane" priority="0x0101" type="Button">
+        <Parent guid="guidSpikeCmdSet" id="grpToolsSpike" />
+        <Strings>
+          <ButtonText>RH Spike: Toggle Native Results Pane</ButtonText>
+          <CanonicalName>.RHSpike.ToggleResultsPane</CanonicalName>
+          <LocCanonicalName>.RHSpike.ToggleResultsPane</LocCanonicalName>
+        </Strings>
+      </Button>
+
+      <Button guid="guidSpikeCmdSet" id="cmdThrow" priority="0x0102" type="Button">
+        <Parent guid="guidSpikeCmdSet" id="grpToolsSpike" />
+        <Strings>
+          <ButtonText>RH Spike: Arm Capture Failure</ButtonText>
+          <CanonicalName>.RHSpike.ArmFailure</CanonicalName>
+          <LocCanonicalName>.RHSpike.ArmFailure</LocCanonicalName>
+        </Strings>
+      </Button>
+      <Button guid="guidSpikeCmdSet" id="cmdSlowCopy" priority="0x0103" type="Button">
+        <Parent guid="guidSpikeCmdSet" id="grpToolsSpike" />
+        <Strings>
+          <ButtonText>RH Spike: Arm Slow Copy</ButtonText>
+          <CanonicalName>.RHSpike.ArmSlowCopy</CanonicalName>
+          <LocCanonicalName>.RHSpike.ArmSlowCopy</LocCanonicalName>
+        </Strings>
+      </Button>
+    </Buttons>
+  </Commands>
+
+  <CommandPlacements>
+    <!-- Also show the toggle in the Query menu's "Results To" submenu is automatic (same group);
+         nothing else needed here. -->
+  </CommandPlacements>
+
+  <Symbols>
+    <GuidSymbol name="guidSpikePackage" value="{3c1f5c2e-8a4b-4d7e-9b2a-6e0f1d2c3b4a}" />
+    <GuidSymbol name="guidSpikeCmdSet" value="{a6b8e2d4-1c3f-4e5a-8b7d-9f0e1a2b3c4d}">
+      <IDSymbol name="grpToolsSpike" value="0x1000" />
+      <IDSymbol name="cmdToggleHistory" value="0x0100" />
+      <IDSymbol name="cmdProbe" value="0x0101" />
+      <IDSymbol name="cmdToggleResultsPane" value="0x0102" />
+      <IDSymbol name="cmdThrow" value="0x0103" />
+      <IDSymbol name="cmdSlowCopy" value="0x0104" />
+    </GuidSymbol>
+    <!-- From SSMS 22 SQLEditors.dll Menus.ctmenu (decompiled with VSCT.exe). -->
+    <GuidSymbol name="guidSqlQueryEditorGroup" value="{33f13ac3-80bb-4ecb-85bc-225435603a5e}">
+      <IDSymbol name="IDG_SQLWB_SQL_EXEC_RESULTS" value="0x0063" />
+    </GuidSymbol>
+  </Symbols>
+</CommandTable>

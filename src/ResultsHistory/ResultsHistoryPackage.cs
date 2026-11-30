@@ -1,0 +1,365 @@
+using System;
+using System.Collections.Generic;
+using System.ComponentModel.Design;
+using System.Linq;
+using System.Runtime.InteropServices;
+using System.Text;
+using System.Threading;
+using EnvDTE;
+using EnvDTE80;
+using Microsoft.VisualStudio;
+using Microsoft.VisualStudio.Imaging;
+using Microsoft.VisualStudio.Shell;
+using Microsoft.VisualStudio.Shell.Interop;
+using Task = System.Threading.Tasks.Task;
+
+namespace ResultsHistory
+{
+    [PackageRegistration(UseManagedResourcesOnly = true, AllowsBackgroundLoading = true)]
+    [Guid(PackageGuidString)]
+    [ProvideMenuResource("Menus.ctmenu", 1)]
+    [ProvideAutoLoad(VSConstants.UICONTEXT.ShellInitialized_string, PackageAutoLoadFlags.BackgroundLoad)]
+    [ProvideToolWindow(typeof(HistoryToolWindow), Style = VsDockStyle.Tabbed, Window = "34E76E81-EE4A-11D0-AE2E-00A0C90FFFC3")]
+    [ProvideOptionPage(typeof(OptionsPage), "Results History", "General", 0, 0, true)]
+    public sealed class ResultsHistoryPackage : AsyncPackage, IVsSelectionEvents, IVsRunningDocTableEvents
+    {
+        public const string PackageGuidString = "8d2f6a1c-5b3e-4f7a-9c10-2e4d6b8a0f13";
+        private static readonly Guid CmdSet = new Guid("c3e5a7b9-2d4f-4a6c-8e1b-3f5d7c9e1a24");
+        private const string SqlEditorCmdSet = "{52692960-56BC-4989-B5D3-94C47A513E8D}";
+
+        internal static ResultsHistoryPackage Instance { get; private set; }
+
+        internal HistoryStore Store { get; private set; }
+        internal CaptureService Capture { get; private set; }
+        internal bool Enabled => _options?.Enabled ?? false;
+        internal bool SelfDisabled { get; private set; }
+        internal bool IsActive => Enabled && !SelfDisabled && Capture != null && !Capture.InternalsFailed;
+
+        /// <summary>The query window whose history is shown (last active query window).</summary>
+        internal WindowHistory CurrentWindow => Store?.Find(_currentEditor?.Target);
+        internal string CurrentCaption { get; private set; }
+        internal bool HasQueryWindow => _currentEditor?.Target != null;
+
+        private OptionsPage _options;
+        private WeakReference _currentEditor;
+        private IVsMonitorSelection _monSel;
+        private IVsRunningDocumentTable _rdt;
+        private uint _selCookie, _rdtCookie;
+        private CommandEvents _commandEvents; // keep a reference or the COM events stop firing
+        private bool _testHooks;
+        private readonly HashSet<string> _notified = new HashSet<string>();
+
+        protected override async Task InitializeAsync(CancellationToken ct, IProgress<ServiceProgressData> progress)
+        {
+            // Nothing may escape from here: a throwing package makes SSMS show a modal "did not load correctly" dialog.
+            try
+            {
+                await JoinableTaskFactory.SwitchToMainThreadAsync(ct);
+                Instance = this;
+                Log.Initialize((IVsOutputWindow)await GetServiceAsync(typeof(SVsOutputWindow)));
+                _testHooks = Environment.GetEnvironmentVariable("RESULTSHISTORY_TESTHOOKS") == "1";
+
+                Store = new HistoryStore();
+                Capture = new CaptureService(this, Store);
+                _options = (OptionsPage)GetDialogPage(typeof(OptionsPage));
+                _options.Applied += (s, e) => ApplyEnabled();
+
+                var mcs = (OleMenuCommandService)await GetServiceAsync(typeof(IMenuCommandService));
+                Add(mcs, 0x0100, OnToggleWindow, OnToggleWindowStatus);
+                Add(mcs, 0x0101, (s, e) => ShowToolWindow(activate: true), null);
+                Add(mcs, 0x0102, OnToggleEnabled, (s, e) => { var c = (OleMenuCommand)s; c.Checked = Enabled; c.Text = "Results History Enabled"; });
+                Add(mcs, 0x0103, (s, e) => Store.CloseAll(CurrentWindow), null);
+                Add(mcs, 0x0200, (s, e) => { Capture.TestFailRemaining = Limits.MaxConsecutiveFailures; Log.Info("test: next captures will fail"); }, TestStatus);
+                Add(mcs, 0x0201, (s, e) => { Capture.TestSlowCopy = !Capture.TestSlowCopy; Log.Info($"test: slow copy = {Capture.TestSlowCopy}"); }, TestStatus);
+                Add(mcs, 0x0202, (s, e) => DumpState(), TestStatus);
+                Add(mcs, 0x0203, (s, e) => { var t = CurrentWindow?.Tabs.FirstOrDefault(); if (t != null) Store.CloseTab(t); }, TestStatus);
+
+                _monSel = (IVsMonitorSelection)await GetServiceAsync(typeof(SVsShellMonitorSelection));
+                _monSel.AdviseSelectionEvents(this, out _selCookie);
+                _rdt = (IVsRunningDocumentTable)await GetServiceAsync(typeof(SVsRunningDocumentTable));
+                _rdt.AdviseRunningDocTableEvents(this, out _rdtCookie);
+
+                var dte = (DTE2)await GetServiceAsync(typeof(DTE));
+                _commandEvents = dte.Events.CommandEvents;
+                _commandEvents.BeforeExecute += OnBeforeCommand;
+
+                if (_monSel.GetCurrentElementValue((uint)VSConstants.VSSELELEMID.SEID_DocumentFrame, out var cur) == 0 && cur is IVsWindowFrame f)
+                    OnDocumentFrameActivated(f);
+
+                Log.Info($"loaded (enabled={Enabled}, testHooks={_testHooks})");
+            }
+            catch (Exception ex)
+            {
+                SelfDisabled = true;
+                Log.Error("InitializeAsync", ex);
+            }
+        }
+
+        private void Add(OleMenuCommandService mcs, int id, Action<object, EventArgs> exec, Action<object, EventArgs> status)
+        {
+            var cmd = new OleMenuCommand((s, e) => Guard("command " + id, () => exec(s, e)), new CommandID(CmdSet, id));
+            if (status != null) cmd.BeforeQueryStatus += (s, e) => Guard("status " + id, () => status(s, e));
+            mcs.AddCommand(cmd);
+        }
+
+        private static void Guard(string where, Action a)
+        {
+            try { a(); } catch (Exception ex) { Log.Error(where, ex); }
+        }
+
+        private void TestStatus(object s, EventArgs e) { var c = (OleMenuCommand)s; c.Enabled = c.Supported = _testHooks; }
+
+        // ------------------------------------------------------------------ active query window
+
+        public int OnElementValueChanged(uint elementid, object varValueOld, object varValueNew)
+        {
+            Guard("selection", () =>
+            {
+                if (elementid == (uint)VSConstants.VSSELELEMID.SEID_DocumentFrame && varValueNew is IVsWindowFrame f)
+                    OnDocumentFrameActivated(f);
+            });
+            return VSConstants.S_OK;
+        }
+
+        private void OnDocumentFrameActivated(IVsWindowFrame frame)
+        {
+            ThreadHelper.ThrowIfNotOnUIThread();
+            frame.GetProperty((int)__VSFPROPID.VSFPROPID_DocView, out var view);
+            if (!IsSqlEditor(view)) return;   // non-query documents do not change what is shown
+            frame.GetProperty((int)__VSFPROPID.VSFPROPID_Caption, out var caption);
+            _currentEditor = new WeakReference(view);
+            CurrentCaption = caption as string;
+            var w = Store.Find(view);
+            if (w != null) w.Caption = CurrentCaption;
+            Store.Raise(w);
+        }
+
+        private static bool IsSqlEditor(object o)
+        {
+            for (var t = o?.GetType(); t != null; t = t.BaseType)
+                if (t.FullName == SsmsInternals.EditorTypeName) return true;
+            return false;
+        }
+
+        internal void OnWindowClosed(WindowHistory w)
+        {
+            if (ReferenceEquals(_currentEditor?.Target, w.Editor)) { _currentEditor = null; CurrentCaption = null; }
+            Store.Raise(null);
+        }
+
+        public int OnSelectionChanged(IVsHierarchy a, uint b, IVsMultiItemSelect c, ISelectionContainer d, IVsHierarchy e, uint f, IVsMultiItemSelect g, ISelectionContainer h) => VSConstants.S_OK;
+        public int OnCmdUIContextChanged(uint dwCmdUICookie, int fActive) => VSConstants.S_OK;
+
+        // ------------------------------------------------------------------ protect SSMS's temp files
+
+        private void OnBeforeCommand(string guid, int id, object customIn, object customOut, ref bool cancelDefault)
+        {
+            try
+            {
+                if (Capture == null || !Capture.HasPending) return;
+                // 0x4/0x5 = the toolbar's database drop-down (cmdidServerDBs / cmdidServerDBsHandler), which SSMS
+                // refreshes after every run; it never touches result storage. Every other SQL Editor command stops copies.
+                if (string.Equals(guid, SqlEditorCmdSet, StringComparison.OrdinalIgnoreCase) && id != 0x4 && id != 0x5)
+                {
+                    Log.Info($"SQL Editor command 0x{id:X} with a background copy running: stopping it");
+                    Capture.CancelAll("Stopped because the next query (or another SQL Editor command) started.");
+                }
+            }
+            catch (Exception ex) { Log.Error("BeforeExecute", ex); }
+        }
+
+        public int OnBeforeLastDocumentUnlock(uint docCookie, uint lockType, uint readLocks, uint editLocks)
+        {
+            Guard("rdt", () =>
+            {
+                if (Capture == null || !Capture.HasPending) return;
+                const string reason = "Stopped because its query window was closing.";
+                var editors = EditorsForDocument(docCookie);
+                if (editors == null) Capture.CancelAll(reason);          // could not tell: be safe
+                else foreach (var ed in editors) Capture.CancelFor(ed, reason);
+            });
+            return VSConstants.S_OK;
+        }
+
+        /// <summary>SQL editors shown in frames of this document, or null if the frames could not be enumerated.</summary>
+        private List<object> EditorsForDocument(uint docCookie)
+        {
+            ThreadHelper.ThrowIfNotOnUIThread();
+            try
+            {
+                var shell = (IVsUIShell)GetService(typeof(SVsUIShell));
+                if (shell == null || ErrorHandler.Failed(shell.GetDocumentWindowEnum(out var frames))) return null;
+                var result = new List<object>();
+                var one = new IVsWindowFrame[1];
+                while (frames.Next(1, one, out var fetched) == VSConstants.S_OK && fetched == 1)
+                {
+                    one[0].GetProperty((int)__VSFPROPID.VSFPROPID_DocCookie, out var c);
+                    if (c is int ci && unchecked((uint)ci) == docCookie || c is uint cu && cu == docCookie)
+                    {
+                        one[0].GetProperty((int)__VSFPROPID.VSFPROPID_DocView, out var view);
+                        if (IsSqlEditor(view)) result.Add(view);
+                    }
+                }
+                return result;
+            }
+            catch (Exception ex) { Log.Error("EditorsForDocument", ex); return null; }
+        }
+        public int OnAfterFirstDocumentLock(uint docCookie, uint lockType, uint readLocks, uint editLocks) => VSConstants.S_OK;
+        public int OnAfterSave(uint docCookie) => VSConstants.S_OK;
+        public int OnAfterAttributeChange(uint docCookie, uint grfAttribs) => VSConstants.S_OK;
+        public int OnBeforeDocumentWindowShow(uint docCookie, int fFirstShow, IVsWindowFrame pFrame) => VSConstants.S_OK;
+        public int OnAfterDocumentWindowHide(uint docCookie, IVsWindowFrame pFrame) => VSConstants.S_OK;
+
+        // ------------------------------------------------------------------ commands
+
+        private void OnToggleWindowStatus(object sender, EventArgs e)
+        {
+            var cmd = (OleMenuCommand)sender;
+            var editor = _currentEditor?.Target;
+            cmd.Visible = true;
+            cmd.Enabled = editor != null && IsActive;
+            cmd.Checked = editor != null && IsActive && (Store.Find(editor)?.HistoryOn ?? false);
+        }
+
+        private void OnToggleWindow(object sender, EventArgs e)
+        {
+            ThreadHelper.ThrowIfNotOnUIThread();
+            var editor = _currentEditor?.Target;
+            if (editor == null || !IsActive) return;
+            var w = Store.GetOrAdd(editor);
+            w.Caption = CurrentCaption;
+            if (!w.HistoryOn)
+            {
+                if (!Capture.Hook(w)) return;
+                w.HistoryOn = true;
+                ShowToolWindow(activate: false);
+            }
+            else
+            {
+                w.HistoryOn = false;
+                Capture.Unhook(w);
+            }
+            Log.Info($"window {w.Id}: history {(w.HistoryOn ? "on" : "off")}");
+            Store.Raise(w);
+        }
+
+        private void OnToggleEnabled(object sender, EventArgs e)
+        {
+            _options.Enabled = !_options.Enabled;
+            _options.SaveSettingsToStorage();
+            ApplyEnabled();
+        }
+
+        /// <summary>Kill switch takes effect immediately.</summary>
+        private void ApplyEnabled()
+        {
+            ThreadHelper.ThrowIfNotOnUIThread();
+            if (!Enabled)
+            {
+                Capture.UnhookAll("Stopped because Results History was turned off.");
+                Store.ClearEverything();
+                Log.Info("disabled by user: all hooks removed, history cleared");
+            }
+            else Log.Info("enabled by user");
+            Store.Raise(null);
+        }
+
+        /// <summary>Drop every captured tab in every query window (history toggles and hooks stay as they are).</summary>
+        internal void PurgeAllHistory(string reason)
+        {
+            ThreadHelper.ThrowIfNotOnUIThread();
+            if (Store == null) return;
+            Capture?.CancelAll("Stopped because the history was cleared.");
+            long bytes = Store.TotalBytes;
+            int tabs = 0;
+            foreach (var w in Store.Windows.ToList())
+            {
+                tabs += w.Tabs.Count;
+                Store.CloseAll(w);
+                w.TabCounter = 0;
+                w.RunCounter = 0;
+                w.Status = null;
+            }
+            Log.Info($"{reason}: purged {tabs} tab(s), about {bytes:N0} bytes");
+            Store.Raise(null);
+        }
+
+        internal void SelfDisable(string message)
+        {
+            if (SelfDisabled) return;
+            SelfDisabled = true;
+            try { Capture.UnhookAll("Stopped because Results History turned itself off."); } catch (Exception ex) { Log.Error("SelfDisable", ex); }
+            Log.Info("self-disabled: " + message);
+            Notify("selfdisable", message);
+            Store.Raise(null);
+        }
+
+        internal void ShowToolWindow(bool activate)
+        {
+            JoinableTaskFactory.RunAsync(async () =>
+            {
+                try
+                {
+                    var pane = await FindToolWindowAsync(typeof(HistoryToolWindow), 0, create: true, cancellationToken: DisposalToken);
+                    await JoinableTaskFactory.SwitchToMainThreadAsync();
+                    if (pane?.Frame is IVsWindowFrame frame)
+                        ErrorHandler.ThrowOnFailure(activate ? frame.Show() : frame.ShowNoActivate());
+                }
+                catch (Exception ex) { Log.Error("ShowToolWindow", ex); }
+            });
+        }
+
+        /// <summary>One non-blocking notice per key per session (info bar on the main window).</summary>
+        internal void Notify(string key, string message)
+        {
+            if (!_notified.Add(key)) return;
+            JoinableTaskFactory.RunAsync(async () =>
+            {
+                try
+                {
+                    await JoinableTaskFactory.SwitchToMainThreadAsync();
+                    var shell = (IVsShell)await GetServiceAsync(typeof(SVsShell));
+                    var factory = (IVsInfoBarUIFactory)await GetServiceAsync(typeof(SVsInfoBarUIFactory));
+                    if (shell != null && factory != null &&
+                        ErrorHandler.Succeeded(shell.GetProperty((int)__VSSPROPID7.VSSPROPID_MainWindowInfoBarHost, out var hostObj)) &&
+                        hostObj is IVsInfoBarHost host)
+                    {
+                        host.AddInfoBar(factory.CreateInfoBar(new InfoBarModel(message, KnownMonikers.StatusWarning, isCloseButtonVisible: true)));
+                    }
+                }
+                catch (Exception ex) { Log.Error("Notify", ex); }
+            });
+        }
+
+        private void DumpState()
+        {
+            var sb = new StringBuilder();
+            sb.AppendLine($"STATE enabled={Enabled} selfDisabled={SelfDisabled} internalsFailed={Capture.InternalsFailed} pending={Capture.PendingCount} totalBytes={Store.TotalBytes:N0}");
+            sb.AppendLine($"  current window: {CurrentWindow?.Id.ToString() ?? "(none)"} '{CurrentCaption}'");
+            foreach (var w in Store.Windows)
+            {
+                sb.AppendLine($"  window {w.Id} '{w.Caption}' history={(w.HistoryOn ? "on" : "off")} runs={w.RunCounter} tabs={w.Tabs.Count} status='{w.Status}'");
+                foreach (var t in w.Tabs)
+                    sb.AppendLine($"    [{t.Label}] {t.Details} | cols={t.Columns.Length} rows={t.Rows.Count}/{t.TotalRows} state={t.State} truncated={t.Truncated} bytes={t.EstimatedBytes:N0}");
+            }
+            Log.Info(sb.ToString());
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing)
+            {
+                try
+                {
+                    ThreadHelper.ThrowIfNotOnUIThread();
+                    Capture?.CancelAll("SSMS is closing.");
+                    if (_commandEvents != null) _commandEvents.BeforeExecute -= OnBeforeCommand;
+                    if (_selCookie != 0) _monSel?.UnadviseSelectionEvents(_selCookie);
+                    if (_rdtCookie != 0) _rdt?.UnadviseRunningDocTableEvents(_rdtCookie);
+                }
+                catch (Exception ex) { Log.Error("Dispose", ex); }
+            }
+            base.Dispose(disposing);
+        }
+    }
+}
