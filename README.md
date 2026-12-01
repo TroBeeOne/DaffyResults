@@ -31,22 +31,22 @@ The script closes SSMS first. It **refuses** to do that if any open document has
 
 ## Install / uninstall (by hand)
 
-SSMS must be closed. `e506cee2` is this machine's SSMS instance ID, from `InstallationID` in `...\Common7\IDE\SSMS.isolation.ini`.
+SSMS must be closed. `<instanceId>` below is your SSMS instance ID. It is different on every machine: find it as `InstallationID` in `C:\Program Files\Microsoft SQL Server Management Studio 22\Release\Common7\IDE\SSMS.isolation.ini`. The install script reads it from there automatically.
 
 ```
-"C:\Program Files\Microsoft SQL Server Management Studio 22\Release\Common7\IDE\VSIXInstaller.exe" /instanceIds:e506cee2 src\ResultsHistory\bin\Release\net472\ResultsHistory.vsix
+"C:\Program Files\Microsoft SQL Server Management Studio 22\Release\Common7\IDE\VSIXInstaller.exe" /instanceIds:<instanceId> src\ResultsHistory\bin\Release\net472\ResultsHistory.vsix
 
-"C:\Program Files\Microsoft SQL Server Management Studio 22\Release\Common7\IDE\VSIXInstaller.exe" /instanceIds:e506cee2 /uninstall:ResultsHistory.SSMS.4b6f2a90-3d1e-4c7b-a5f8-1e2d3c4b5a69
+"C:\Program Files\Microsoft SQL Server Management Studio 22\Release\Common7\IDE\VSIXInstaller.exe" /instanceIds:<instanceId> /uninstall:ResultsHistory.SSMS.4b6f2a90-3d1e-4c7b-a5f8-1e2d3c4b5a69
 ```
 
 **Where it is installed:** per user, under
-`%LOCALAPPDATA%\Microsoft\SSMS\22.0_e506cee2\Extensions\<random folder>\`
+`%LOCALAPPDATA%\Microsoft\SSMS\22.0_<instanceId>\Extensions\<random folder>\`
 That folder holds `ResultsHistory.dll`, `ResultsHistory.pkgdef` and the manifest. No SSMS program files are changed.
 
 ## Manual removal if SSMS will not start
 
 1. Close SSMS. Check Task Manager that `SSMS.exe` is gone.
-2. Delete the extension's folder. It is the folder under `%LOCALAPPDATA%\Microsoft\SSMS\22.0_e506cee2\Extensions\` that contains `ResultsHistory.dll`.
+2. Delete the extension's folder. It is the folder under `%LOCALAPPDATA%\Microsoft\SSMS\22.0_<instanceId>\Extensions\` that contains `ResultsHistory.dll`.
 3. Run `"C:\Program Files\Microsoft SQL Server Management Studio 22\Release\Common7\IDE\SSMS.exe" -updateConfiguration` once. **This step matters.** Without it SSMS still has the package cached and shows "package did not load correctly" at startup.
 4. Start SSMS normally.
 
@@ -69,6 +69,8 @@ SSMS 22 has **no** `/safemode` switch. It rejects it as an unknown switch.
 5. Close a single tab with its ✕.
 
 **Closing the Results History window (its ✕) clears all captured history from memory, for every query window.** History stays on for each query window, so the next captured run reopens the window starting again at Result 1, without taking focus from your query window. To stop that, turn history off for the query window.
+
+SSMS never reopens the Results History window at startup, even if it was open when SSMS was last closed. It appears only when you turn history on for a query window, or when a run is captured.
 
 Moving the window around doesn't clear anything. That covers pinning it to auto-hide, letting it slide in and out, floating it (drag its title bar, or use **Window → Float**, which works across monitors), docking it again, and putting another tab in front of it.
 

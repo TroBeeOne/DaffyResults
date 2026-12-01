@@ -3,7 +3,11 @@ param([switch]$UninstallOnly, [switch]$NoBuild)
 $ErrorActionPreference = 'Stop'
 $ide = 'C:\Program Files\Microsoft SQL Server Management Studio 22\Release\Common7\IDE'
 $id = 'ResultsHistorySpike.7d2b0c1e-4f7a-4c55-9a43-2f1d6b8e9c10'
-$proj = 'C:\code\DAFFYRESULTS\spike\ResultsHistorySpike'
+$proj = Join-Path $PSScriptRoot '..\spike\ResultsHistorySpike'
+# SSMS 22 instance id: differs per machine, so read it from this machine's SSMS.isolation.ini.
+$m = Select-String -Path "$ide\SSMS.isolation.ini" -Pattern '^InstallationID=(\w+)' | Select-Object -First 1
+if (-not $m) { throw "No InstallationID in $ide\SSMS.isolation.ini; is SSMS 22 installed?" }
+$instance = $m.Matches[0].Groups[1].Value
 $logDir = Join-Path $env:TEMP 'rhspike-install'; New-Item -ItemType Directory -Force $logDir | Out-Null
 
 # Close SSMS cleanly through DTE (discarding unsaved test-query edits) so it does not offer file recovery next time.
@@ -23,8 +27,8 @@ if (-not $NoBuild -and -not $UninstallOnly) {
   if ($LASTEXITCODE -ne 0) { throw "build failed" }
 }
 
-$p = Start-Process "$ide\VSIXInstaller.exe" -ArgumentList '/quiet', '/instanceIds:e506cee2', "/logFile:$logDir\uninstall.log", "/uninstall:$id" -Wait -PassThru
+$p = Start-Process "$ide\VSIXInstaller.exe" -ArgumentList '/quiet', "/instanceIds:$instance", "/logFile:$logDir\uninstall.log", "/uninstall:$id" -Wait -PassThru
 "uninstall exit: $($p.ExitCode)"
 if ($UninstallOnly) { return }
-$p = Start-Process "$ide\VSIXInstaller.exe" -ArgumentList '/quiet', '/instanceIds:e506cee2', "/logFile:$logDir\install.log", "$proj\bin\Release\net472\ResultsHistorySpike.vsix" -Wait -PassThru
+$p = Start-Process "$ide\VSIXInstaller.exe" -ArgumentList '/quiet', "/instanceIds:$instance", "/logFile:$logDir\install.log", "$proj\bin\Release\net472\ResultsHistorySpike.vsix" -Wait -PassThru
 "install exit: $($p.ExitCode)"

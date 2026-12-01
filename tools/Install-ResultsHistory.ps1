@@ -7,7 +7,10 @@
 param([switch]$Uninstall, [switch]$NoBuild, [switch]$DiscardUnsaved)
 $ErrorActionPreference = 'Stop'
 $ide = 'C:\Program Files\Microsoft SQL Server Management Studio 22\Release\Common7\IDE'
-$instance = 'e506cee2'   # SSMS 22 instance id (SSMS.isolation.ini InstallationID)
+# SSMS 22 instance id: differs per machine, so read it from this machine's SSMS.isolation.ini.
+$m = Select-String -Path "$ide\SSMS.isolation.ini" -Pattern '^InstallationID=(\w+)' | Select-Object -First 1
+if (-not $m) { throw "No InstallationID in $ide\SSMS.isolation.ini; is SSMS 22 installed?" }
+$instance = $m.Matches[0].Groups[1].Value
 $id = 'ResultsHistory.SSMS.4b6f2a90-3d1e-4c7b-a5f8-1e2d3c4b5a69'
 $proj = Join-Path $PSScriptRoot '..\src\ResultsHistory'
 $logDir = Join-Path $env:TEMP 'resultshistory-install'; New-Item -ItemType Directory -Force $logDir | Out-Null

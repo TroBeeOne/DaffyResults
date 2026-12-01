@@ -19,7 +19,7 @@ namespace ResultsHistory
     [Guid(PackageGuidString)]
     [ProvideMenuResource("Menus.ctmenu", 1)]
     [ProvideAutoLoad(VSConstants.UICONTEXT.ShellInitialized_string, PackageAutoLoadFlags.BackgroundLoad)]
-    [ProvideToolWindow(typeof(HistoryToolWindow), Style = VsDockStyle.Tabbed, Window = "34E76E81-EE4A-11D0-AE2E-00A0C90FFFC3")]
+    [ProvideToolWindow(typeof(HistoryToolWindow), Style = VsDockStyle.Tabbed, Window = "34E76E81-EE4A-11D0-AE2E-00A0C90FFFC3", Transient = true)]
     [ProvideOptionPage(typeof(OptionsPage), "Results History", "General", 0, 0, true)]
     public sealed class ResultsHistoryPackage : AsyncPackage, IVsSelectionEvents, IVsRunningDocTableEvents
     {
