@@ -229,7 +229,7 @@ namespace ResultsHistory
         internal static void CopyText(string text) => SetClipboard(text);
 
         /// <summary>
-        /// HTML table (Outlook, Word and Teams paste a real table) plus tab-separated text for everything else.
+        /// HTML table: Outlook, Word and Teams paste a formatted table; plain-text programs paste the HTML markup.
         /// HTML goes on the clipboard in the CF_HTML format, whose header holds UTF-8 byte offsets.
         /// </summary>
         internal static void CopyHtml(HistoryTab t)
@@ -247,7 +247,8 @@ namespace ResultsHistory
 
             var data = new DataObject();
             data.SetData(DataFormats.Html, new System.IO.MemoryStream(utf8.GetBytes(cfHtml)));
-            data.SetData(DataFormats.UnicodeText, t.ToTabText(rows));
+            // Plain-text targets (Notepad, code editors, web forms) get the HTML markup itself, not tab-separated text.
+            data.SetData(DataFormats.UnicodeText, table);
             SetClipboard(data);
         }
 
@@ -361,8 +362,14 @@ namespace ResultsHistory
             // Columns size to their content but start no wider than MaxInitialColumnWidth (like SSMS's grid).
             // After the first layout, fix each width and lift the cap, so the user can still drag a column wider
             // and columns don't jump around as longer rows scroll into view.
-            grid.Loaded += (s, e) => grid.Dispatcher.BeginInvoke(new Action(() => Guard(() =>
+            // Only do this once, and only while the grid is really on screen: in a batch each new result tab is
+            // selected in turn, so earlier grids load and are swapped out again before ContextIdle. Their columns
+            // then report tiny widths, and fixing those shrank every column. Try again at the next Loaded instead.
+            RoutedEventHandler fixWidths = null;
+            fixWidths = (s, e) => grid.Dispatcher.BeginInvoke(new Action(() => Guard(() =>
             {
+                if (!grid.IsLoaded || !grid.IsVisible || grid.ActualWidth <= 0) return;
+                grid.Loaded -= fixWidths;
                 foreach (var col in grid.Columns)
                 {
                     var w = col.ActualWidth;
@@ -371,6 +378,7 @@ namespace ResultsHistory
                     col.Width = new DataGridLength(w);
                 }
             })), System.Windows.Threading.DispatcherPriority.ContextIdle);
+            grid.Loaded += fixWidths;
             // A click on a link cell opens the full value.
             grid.PreviewMouseLeftButtonUp += (s, e) => Guard(() =>
             {

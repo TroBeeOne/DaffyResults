@@ -115,15 +115,15 @@ namespace ResultsHistory
             rowsIncluded = Math.Min(Rows.Count, Limits.HtmlMaxRows);
             long total = Math.Max(TotalRows, Rows.Count);
             var sb = new System.Text.StringBuilder();
-            sb.Append("<table style=\"border-collapse:collapse;font-family:'Segoe UI',Arial,sans-serif;font-size:10pt;\">");
+            sb.Append("<table style=\"border-collapse:collapse;font-family:'Segoe UI',Arial,sans-serif;font-size:10pt;\">").Append("\r\n");
             if (total > rowsIncluded)
                 sb.Append("<caption style=\"text-align:left;font-weight:bold;padding:2px 0;\">")
-                  .Append(enc($"{Label}: first {rowsIncluded:N0} of {total:N0} rows")).Append("</caption>");
+                  .Append(enc($"{Label}: first {rowsIncluded:N0} of {total:N0} rows")).Append("</caption>\r\n");
             sb.Append("<tr>");
             foreach (var c in Columns)
                 sb.Append("<th style=\"").Append(cellStyle).Append("background:#e8e8e8;text-align:left;\">")
                   .Append(enc(string.IsNullOrEmpty(c) ? "(No column name)" : c)).Append("</th>");
-            sb.Append("</tr>");
+            sb.Append("</tr>\r\n");
             for (int r = 0; r < rowsIncluded; r++)
             {
                 sb.Append("<tr>");
@@ -131,18 +131,9 @@ namespace ResultsHistory
                 for (int c = 0; c < row.Length; c++)
                     sb.Append("<td style=\"").Append(cellStyle).Append(Kinds[c] == ColumnKind.Number ? "text-align:right;" : "").Append("\">")
                       .Append(enc(row[c])).Append("</td>");
-                sb.Append("</tr>");
+                sb.Append("</tr>\r\n");
             }
             sb.Append("</table>");
-            return sb.ToString();
-        }
-
-        /// <summary>Tab-separated header + the first <paramref name="rows"/> rows (plain-text companion of the HTML copy).</summary>
-        public string ToTabText(int rows)
-        {
-            var sb = new System.Text.StringBuilder();
-            sb.Append(string.Join("\t", Columns)).Append("\r\n");
-            for (int r = 0; r < rows && r < Rows.Count; r++) sb.Append(string.Join("\t", Rows[r].Select(v => v ?? ""))).Append("\r\n");
             return sb.ToString();
         }
 

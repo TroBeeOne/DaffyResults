@@ -9,7 +9,7 @@
     <Authors>TroBeeOne</Authors>
     <Product>Results History for SSMS</Product>
     <Copyright>Copyright (c) 2026 TroBeeOne. MIT License.</Copyright>
-    <Version>0.2.0</Version>
+    <Version>0.2.2</Version>
     <VSSDKBuildToolsAutoSetup>true</VSSDKBuildToolsAutoSetup>
     <GeneratePkgDefFile>true</GeneratePkgDefFile>
     <DeployExtension>false</DeployExtension>

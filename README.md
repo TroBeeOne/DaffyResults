@@ -93,7 +93,7 @@ SSMS 22 has **no** `/safemode` switch. It rejects it as an unknown switch.
    - **Copy Results (Tab-separated):** pastes into Excel.
    - **Copy Results (Comma-separated):** CSV. Values containing a comma, quote or line break are quoted, and quotes are doubled.
    - **Copy Results (Pipe-separated)**
-   - **Copy Results as HTML Table (first 500 rows):** pastes as a real table into Outlook, Word or Teams, with a header row and number columns right-aligned. When the result has more rows, a caption says "Result N: first 500 of N rows". Cells longer than 1,000 characters end in "…". Plain-text programs get the same rows tab-separated.
+   - **Copy Results as HTML Table (first 500 rows):** pastes as a real table into Outlook, Word or Teams, with a header row and number columns right-aligned. When the result has more rows, a caption says "Result N: first 500 of N rows". Cells longer than 1,000 characters end in "…". Plain-text programs (Notepad, code editors, web forms) get the HTML markup itself, one table row per line.
    - **Export to Excel → This Result… / All Results for This Query Window…:** saves an .xlsx file you choose, one sheet per result ("Result 1", "Result 2", …). Numbers and dates (`date`, `datetime`, `datetime2`, `smalldatetime`) become real Excel numbers and dates; everything else is text. A column stays text if any value would not convert cleanly, for example ids longer than Excel's 15 digits. NULLs are empty cells in number and date columns. Values longer than Excel's 32,767-character cell limit are cut. Exporting is the only time Results History writes result data to disk, and only to the file you pick.
    - **Close**
    - **Close All:** closes every tab of that query window.
