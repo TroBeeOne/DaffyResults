@@ -5,6 +5,11 @@
     <LangVersion>latest</LangVersion>
     <RootNamespace>ResultsHistory</RootNamespace>
     <AssemblyName>ResultsHistory</AssemblyName>
+    <Company>TroBeeOne</Company>
+    <Authors>TroBeeOne</Authors>
+    <Product>Results History for SSMS</Product>
+    <Copyright>Copyright (c) 2026 TroBeeOne. MIT License.</Copyright>
+    <Version>0.2.0</Version>
     <VSSDKBuildToolsAutoSetup>true</VSSDKBuildToolsAutoSetup>
     <GeneratePkgDefFile>true</GeneratePkgDefFile>
     <DeployExtension>false</DeployExtension>
@@ -18,6 +23,8 @@
   <ItemGroup>
     <PackageReference Include="Microsoft.VisualStudio.SDK" Version="18.11.1036" ExcludeAssets="runtime" />
     <PackageReference Include="Microsoft.VSSDK.BuildTools" Version="18.11.1034" />
+    <!-- Excel export (MIT). Shipped in the VSIX; the package registers its folder with ProvideBindingPath. -->
+    <PackageReference Include="Sylvan.Data.Excel" Version="0.5.8" />
   </ItemGroup>
 
   <ItemGroup>
@@ -27,6 +34,18 @@
     <Reference Include="PresentationFramework" />
     <Reference Include="WindowsBase" />
     <Reference Include="System.Xaml" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- MIT requires the license text to travel with Sylvan.Data.Excel.dll: ship the notices inside the VSIX. -->
+    <Content Include="..\..\THIRD-PARTY-NOTICES.txt" Link="THIRD-PARTY-NOTICES.txt">
+      <IncludeInVSIX>true</IncludeInVSIX>
+    </Content>
+    <!-- This project's own license; the manifest's <License> makes the VSIX Installer show it. -->
+    <Content Include="..\..\LICENSE" Link="LICENSE.txt">
+      <IncludeInVSIX>true</IncludeInVSIX>
+      <TargetPath>LICENSE.txt</TargetPath>
+    </Content>
   </ItemGroup>
 
   <ItemGroup>

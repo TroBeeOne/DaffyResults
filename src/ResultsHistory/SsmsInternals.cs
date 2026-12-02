@@ -35,6 +35,7 @@ namespace ResultsHistory
         private FieldInfo _rsStorage;                 // QEResultSet.m_storage
         private FieldInfo _execTextSpan;              // QESQLExec.textSpan
         private PropertyInfo _completedResult;        // ScriptExecutionCompletedEventArgs.ExecutionResult
+        private MethodInfo _rsServerTypeName;         // QEResultSet.GetServerDataTypeName(int) - OPTIONAL (display only)
 
         // Resolved lazily from the first real storage object (assembly loads late).
         private Func<object, object> _getStorageView;
@@ -68,7 +69,9 @@ namespace ResultsHistory
                     _rsStorage = F(rsType, "m_storage"),
                     _execTextSpan = F(T(SqlExecTypeName), "textSpan"),
                     _completedResult = P(T(CompletedArgsTypeName), "ExecutionResult"),
+                    _rsServerTypeName = rsType.GetMethod("GetServerDataTypeName", Inst, null, new[] { typeof(int) }, null),
                 };
+                if (x._rsServerTypeName == null) Log.Info("QEResultSet.GetServerDataTypeName not found; all columns are shown as text.");
                 if (x._completedEvent.GetAddMethod(true) == null || x._completedEvent.GetRemoveMethod(true) == null)
                     throw new MissingMemberException("ScriptExecutionCompleted add/remove");
                 error = null;
@@ -110,6 +113,18 @@ namespace ResultsHistory
         public string[] GetColumnNames(object rs) => ((StringCollection)_rsColumnNames.GetValue(rs, null)).Cast<string>().ToArray();
         public long GetTotalRows(object rs) => (long)_rsTotalRows.GetValue(rs, null);
         public int GetDataColumnCount(object rs) => (int)_rsDataCols.GetValue(rs, null);
+
+        /// <summary>SQL Server type name of each data column ("" where unknown). Never throws.</summary>
+        public string[] GetColumnTypes(object rs, int count)
+        {
+            var a = new string[count];
+            for (int c = 0; c < count; c++)
+            {
+                try { a[c] = _rsServerTypeName?.Invoke(rs, new object[] { c }) as string ?? ""; }
+                catch { a[c] = ""; }
+            }
+            return a;
+        }
 
         /// <summary>
         /// A NEW storage view with its own file reader and cursor, so reading never disturbs the grid.

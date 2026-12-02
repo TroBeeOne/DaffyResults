@@ -36,7 +36,11 @@ namespace ResultsHistory
       <Setter.Value>
         <ControlTemplate TargetType='TabControl'>
           <DockPanel>
-            <TabPanel DockPanel.Dock='Top' IsItemsHost='True' Margin='2,2,2,0' Background='Transparent'/>
+            <!-- Tab row: tabs, with the search control (TabControl.Tag) at the right end of the same row. -->
+            <DockPanel DockPanel.Dock='Top'>
+              <ContentPresenter DockPanel.Dock='Right' Content='{TemplateBinding Tag}' VerticalAlignment='Center' Margin='4,2,4,0'/>
+              <TabPanel IsItemsHost='True' Margin='2,2,2,0' Background='Transparent'/>
+            </DockPanel>
             <Border BorderThickness='0,1,0,0' BorderBrush='{TemplateBinding BorderBrush}' Background='{TemplateBinding Background}'>
               <ContentPresenter ContentSource='SelectedContent'/>
             </Border>
@@ -161,6 +165,29 @@ namespace ResultsHistory
           <ControlTemplate.Triggers>
             <Trigger Property='IsMouseOver' Value='True'>
               <Setter TargetName='Bd' Property='Background' Value='{DynamicResource {x:Static ui:EnvironmentColors.CommandBarMenuItemMouseOverBrushKey}}'/>
+            </Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+
+  <!-- Flat icon buttons of the search control -->
+  <Style x:Key='SearchFlat' TargetType='ButtonBase'>
+    <Setter Property='Foreground' Value='{DynamicResource {x:Static ui:EnvironmentColors.ToolWindowTextBrushKey}}'/>
+    <Setter Property='Background' Value='Transparent'/>
+    <Setter Property='Template'>
+      <Setter.Value>
+        <ControlTemplate TargetType='ButtonBase'>
+          <Border x:Name='Bd' Background='{TemplateBinding Background}' Padding='{TemplateBinding Padding}' MinHeight='20' MinWidth='22'>
+            <ContentPresenter HorizontalAlignment='Center' VerticalAlignment='Center'/>
+          </Border>
+          <ControlTemplate.Triggers>
+            <Trigger Property='IsMouseOver' Value='True'>
+              <Setter TargetName='Bd' Property='Background' Value='{DynamicResource {x:Static ui:EnvironmentColors.CommandBarMenuItemMouseOverBrushKey}}'/>
+            </Trigger>
+            <Trigger Property='IsPressed' Value='True'>
+              <Setter TargetName='Bd' Property='Background' Value='{DynamicResource {x:Static ui:EnvironmentColors.CommandBarMouseDownBackgroundBeginBrushKey}}'/>
             </Trigger>
           </ControlTemplate.Triggers>
         </ControlTemplate>

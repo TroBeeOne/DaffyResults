@@ -1,8 +1,47 @@
 # Results History for SSMS 22 (proof of concept)
 
-This extension keeps a read-only copy of each query's result sets in a dockable **Results History** window. Each result set gets its own tab with a close button (✕). Tabs belong to the query window they came from. They disappear when you close the tab or that query window. Nothing is written to disk.
+This extension keeps a read-only copy of each query's result sets in a dockable **Results History** window. Each result set gets its own tab with a close button (✕). Tabs belong to the query window they came from. They disappear when you close the tab or that query window. Nothing is written to disk unless you export to Excel.
 
-SSMS does not officially support third-party extensions, and this extension reads non-public SSMS internals. All of those internals are named in `src\ResultsHistory\SsmsInternals.cs`.
+SSMS does not officially support third-party extensions, and this extension reads non-public SSMS internals. All of those internals are named in `src\ResultsHistory\SsmsInternals.cs`. An SSMS update can stop it working; if SSMS internals it needs are missing, it turns itself off and SSMS keeps working.
+
+## Quick install
+
+You need SSMS 22 (64-bit). The extension installs for your Windows user only and needs no admin rights.
+
+1. Download `ResultsHistory.vsix` from the **Releases** page.
+2. **Close SSMS.**
+3. Double-click `ResultsHistory.vsix`. The **VSIX Installer** opens and lists *SQL Server Management Studio 22*. Click **Install**, wait for it to finish, then click **Close**.
+4. Start SSMS. In a query window, click the **Results History** (clock) button on the toolbar, next to *Results to Grid*, and run a query.
+
+The extension isn't signed, so the installer shows its digital signature as *none*. That's expected.
+
+**To update:** close SSMS and double-click the newer `.vsix`.
+
+**To uninstall:** close SSMS and run the uninstall command below.
+
+### Install from PowerShell instead
+
+If double-clicking doesn't open the VSIX Installer, or doesn't list SSMS 22, use the installer that ships with SSMS. Close SSMS, then in PowerShell (no admin needed), from the folder holding the `.vsix`:
+
+```powershell
+$ide = 'C:\Program Files\Microsoft SQL Server Management Studio 22\Release\Common7\IDE'
+$id  = (Select-String "$ide\SSMS.isolation.ini" -Pattern '^InstallationID=(\w+)').Matches[0].Groups[1].Value
+& "$ide\VSIXInstaller.exe" /instanceIds:$id "$PWD\ResultsHistory.vsix"
+```
+
+To uninstall the same way:
+
+```powershell
+& "$ide\VSIXInstaller.exe" /instanceIds:$id /uninstall:ResultsHistory.SSMS.4b6f2a90-3d1e-4c7b-a5f8-1e2d3c4b5a69
+```
+
+The second line reads your SSMS instance ID, which is different on every machine. Add `/quiet` to skip the installer window.
+
+If SSMS ever won't start properly after installing, see [Manual removal](#manual-removal-if-ssms-will-not-start).
+
+---
+
+The rest of this README is for building from source and for details.
 
 ## Requirements
 
@@ -19,7 +58,7 @@ $env:PATH = "C:\Program Files\dotnet;$env:PATH"
 
 Output: `src\ResultsHistory\bin\Release\net472\ResultsHistory.vsix`
 
-## Install / uninstall (scripted)
+## Install / uninstall from source (scripted)
 
 ```powershell
 tools\Install-ResultsHistory.ps1              # build + install (replaces an older copy)
@@ -29,19 +68,11 @@ tools\Install-ResultsHistory.ps1 -Uninstall   # remove it
 
 The script closes SSMS first. It **refuses** to do that if any open document has unsaved changes, and lists them. Save or close them and run it again, or pass `-DiscardUnsaved` to throw the changes away.
 
-## Install / uninstall (by hand)
-
-SSMS must be closed. `<instanceId>` below is your SSMS instance ID. It is different on every machine: find it as `InstallationID` in `C:\Program Files\Microsoft SQL Server Management Studio 22\Release\Common7\IDE\SSMS.isolation.ini`. The install script reads it from there automatically.
-
-```
-"C:\Program Files\Microsoft SQL Server Management Studio 22\Release\Common7\IDE\VSIXInstaller.exe" /instanceIds:<instanceId> src\ResultsHistory\bin\Release\net472\ResultsHistory.vsix
-
-"C:\Program Files\Microsoft SQL Server Management Studio 22\Release\Common7\IDE\VSIXInstaller.exe" /instanceIds:<instanceId> /uninstall:ResultsHistory.SSMS.4b6f2a90-3d1e-4c7b-a5f8-1e2d3c4b5a69
-```
+To install a build by hand, use the PowerShell commands in [Quick install](#install-from-powershell-instead) with `src\ResultsHistory\bin\Release\net472\ResultsHistory.vsix`. `<instanceId>` below means the `InstallationID` value in `C:\Program Files\Microsoft SQL Server Management Studio 22\Release\Common7\IDE\SSMS.isolation.ini`.
 
 **Where it is installed:** per user, under
 `%LOCALAPPDATA%\Microsoft\SSMS\22.0_<instanceId>\Extensions\<random folder>\`
-That folder holds `ResultsHistory.dll`, `ResultsHistory.pkgdef` and the manifest. No SSMS program files are changed.
+That folder holds `ResultsHistory.dll`, `Sylvan.Data.Excel.dll`, `ResultsHistory.pkgdef` and the manifest. No SSMS program files are changed.
 
 ## Manual removal if SSMS will not start
 
@@ -62,11 +93,20 @@ SSMS 22 has **no** `/safemode` switch. It rejects it as an unknown switch.
    - **Copy Results (Tab-separated):** pastes into Excel.
    - **Copy Results (Comma-separated):** CSV. Values containing a comma, quote or line break are quoted, and quotes are doubled.
    - **Copy Results (Pipe-separated)**
+   - **Copy Results as HTML Table (first 500 rows):** pastes as a real table into Outlook, Word or Teams, with a header row and number columns right-aligned. When the result has more rows, a caption says "Result N: first 500 of N rows". Cells longer than 1,000 characters end in "…". Plain-text programs get the same rows tab-separated.
+   - **Export to Excel → This Result… / All Results for This Query Window…:** saves an .xlsx file you choose, one sheet per result ("Result 1", "Result 2", …). Numbers and dates (`date`, `datetime`, `datetime2`, `smalldatetime`) become real Excel numbers and dates; everything else is text. A column stays text if any value would not convert cleanly, for example ids longer than Excel's 15 digits. NULLs are empty cells in number and date columns. Values longer than Excel's 32,767-character cell limit are cut. Exporting is the only time Results History writes result data to disk, and only to the file you pick.
    - **Close**
    - **Close All:** closes every tab of that query window.
 
    Every copy includes a header row. Tab and pipe values are copied as-is, the way SSMS's own copy works.
 5. Close a single tab with its ✕.
+6. **Compact view.** Like SSMS, every value stays on one line: line breaks and tabs show as spaces, and values longer than 250 characters end in "…". Binary values show their first 64 bytes as hex, then the total size. Only the display is shortened; the full value is kept.
+7. **Full values.** XML and JSON values, and any value that is shortened or has line breaks, look like links. Click one to open it in a read-only viewer: XML and JSON are indented, binary is shown as a hex dump. The viewer has **Copy** and a **Wrap** toggle; Esc closes it. Viewers close when the history is cleared.
+8. **Ctrl+C** copies the selected cells with their full values. One cell is copied exactly, line breaks included. Several cells are copied as tab-separated rows, with line breaks inside values turned into spaces so the rows paste cleanly.
+
+9. **Search** (magnifying glass at the right end of the tab row, or **F3**) searches the full values of the selected tab only. Type to search; **Enter** or **F3** goes to the next match, **Shift+Enter** or **Shift+F3** to the previous one, **Esc** closes. The count shows "3 of 41". The gear button has options: **Match case**, **Whole cell only**, **Show only matching rows**, and **Search in** one column or all. Row numbers keep their original values while filtered or sorted. Closing the search removes the filter.
+
+Results History only has what SSMS kept: SSMS cuts non-XML values at 65,535 characters and XML at 2 MB by default (**Tools → Options → Query Results → SQL Server → Results to Grid → Maximum characters retrieved**).
 
 **Closing the Results History window (its ✕) clears all captured history from memory, for every query window.** History stays on for each query window, so the next captured run reopens the window starting again at Result 1, without taking focus from your query window. To stop that, turn history off for the query window.
 
@@ -94,14 +134,24 @@ All limits live in `src\ResultsHistory\Limits.cs`:
 |---|---|
 | Rows kept per result set | 10,000. Beyond that the tab says "Truncated: showing the first 10,000 of N rows". |
 | Tabs per query window | 50, oldest dropped first |
-| Memory ceiling, all windows | about 256 MB (estimated), oldest tabs dropped first |
+| Memory ceiling, all windows | about 512 MB (estimated), oldest tabs dropped first |
+| Memory per result set | about 128 MB (estimated). Copying stops there and the tab says "TRUNCATED … (memory limit 128 MB per result)". |
+| Characters shown per value | 250 (compact view; the full value is kept) |
 | UI-thread copy budget per run | 100 ms. The rest is copied in the background. |
 
 ## Diagnostics
 
 Diagnostics go to **View → Output → "Results History"**: lifecycle events and errors only. Result data and connection strings are never logged.
 
-Test hooks (`ResultsHistory.TestFailCaptures`, `TestSlowCopy`, `TestDumpState`, `TestCloseFirstTab`) only work when SSMS is started with the environment variable `RESULTSHISTORY_TESTHOOKS=1`. `tools\SpikeDriver.ps1` drives SSMS through DTE for the acceptance tests.
+Test hooks (`ResultsHistory.TestFailCaptures`, `TestSlowCopy`, `TestDumpState`, `TestCloseFirstTab`, `TestExport`, `TestSearch`) only work when SSMS is started with the environment variable `RESULTSHISTORY_TESTHOOKS=1`. `tools\SpikeDriver.ps1` drives SSMS through DTE for the acceptance tests.
+
+## License
+
+Copyright (c) 2026 TroBeeOne. Released under the [MIT License](LICENSE). The license is also included in the VSIX, and the installer shows it.
+
+## Third-party software
+
+Excel export uses [Sylvan.Data.Excel](https://github.com/MarkPflug/Sylvan.Data.Excel) 0.5.8 by Mark Pflug, MIT License. `Sylvan.Data.Excel.dll` ships inside the VSIX next to `ResultsHistory.dll`; it has no other dependencies. Its full license text is in [THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt), which is also included in the VSIX and installed with the extension.
 
 ## Repository layout
 

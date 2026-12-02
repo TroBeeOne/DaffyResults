@@ -7,6 +7,28 @@ namespace ResultsHistory
 {
     internal enum CopyState { Complete, Loading, Stopped, Failed }
 
+    /// <summary>How a column is displayed (and later exported). Derived from SQL Server's type name.</summary>
+    internal enum ColumnKind { Text, Xml, Json, Binary, Number, Date, Bool, Other }
+
+    internal static class ColumnKinds
+    {
+        public static ColumnKind FromServerType(string t)
+        {
+            switch ((t ?? "").Trim().ToLowerInvariant())
+            {
+                case "xml": return ColumnKind.Xml;
+                case "json": return ColumnKind.Json;
+                case "binary": case "varbinary": case "image": case "timestamp": case "rowversion": return ColumnKind.Binary;
+                case "tinyint": case "smallint": case "int": case "bigint": case "decimal": case "numeric":
+                case "money": case "smallmoney": case "float": case "real": return ColumnKind.Number;
+                case "date": case "datetime": case "datetime2": case "smalldatetime": case "datetimeoffset": case "time": return ColumnKind.Date;
+                case "bit": return ColumnKind.Bool;
+                case "char": case "varchar": case "nchar": case "nvarchar": case "text": case "ntext": case "sysname": case "": return ColumnKind.Text;
+                default: return ColumnKind.Other;
+            }
+        }
+    }
+
     /// <summary>One captured result set. Read-only snapshot held in memory only. Mutated only on the UI thread.</summary>
     internal sealed class HistoryTab
     {
@@ -24,7 +46,12 @@ namespace ResultsHistory
         public DateTime RunTime { get; }
         public string QueryHint { get; }
         public string[] Columns { get; }
+        /// <summary>SQL Server type name per column ("" when SSMS did not say).</summary>
+        public string[] ColumnTypes { get; }
+        public ColumnKind[] Kinds { get; }
         public long TotalRows { get; }
+        /// <summary>Copying stopped at Limits.MaxBytesPerResultSet.</summary>
+        public bool MemoryLimited { get; set; }
         public List<string[]> Rows { get; } = new List<string[]>();
         public CopyState State { get; set; } = CopyState.Complete;
         public string StateDetail { get; set; }
@@ -34,14 +61,24 @@ namespace ResultsHistory
         /// <summary>Background copy still running for this tab (null when none). UI thread only.</summary>
         internal PendingCopy Pending { get; set; }
 
-        public HistoryTab(WindowHistory owner, int number, string queryText, int run, int resultNumber, int resultsInRun, DateTime runTime, string[] columns, long totalRows)
+        public HistoryTab(WindowHistory owner, int number, string queryText, int run, int resultNumber, int resultsInRun, DateTime runTime, string[] columns, string[] columnTypes, long totalRows)
         {
             Owner = owner; Number = number; QueryText = queryText; Run = run; ResultNumber = resultNumber; ResultsInRun = resultsInRun;
             RunTime = runTime; QueryHint = MakeHint(queryText); Columns = columns; TotalRows = totalRows;
-            EstimatedBytes = columns.Sum(c => (long)(c?.Length ?? 0) * 2 + Limits.PerCellOverheadBytes);
+            ColumnTypes = columnTypes != null && columnTypes.Length == columns.Length ? columnTypes : new string[columns.Length];
+            Kinds = ColumnTypes.Select(ColumnKinds.FromServerType).ToArray();
+            EstimatedBytes = RowBytes(columns);
         }
 
-        public bool Truncated => TotalRows > Limits.MaxRowsPerResultSet;
+        /// <summary>Approximate memory of one row (UTF-16 chars + per-cell overhead).</summary>
+        public static long RowBytes(string[] r)
+        {
+            long b = 0;
+            foreach (var c in r) b += (long)(c?.Length ?? 0) * 2 + Limits.PerCellOverheadBytes;
+            return b;
+        }
+
+        public bool Truncated => TotalRows > Limits.MaxRowsPerResultSet || MemoryLimited;
 
         public string Label => $"Result {Number}";
 
@@ -62,6 +99,53 @@ namespace ResultsHistory
             return sb.ToString();
         }
 
+        /// <summary>
+        /// The first Limits.HtmlMaxRows rows as an HTML table with inline styles (email clients drop style sheets).
+        /// Numbers are right-aligned; line breaks become &lt;br&gt;. Caption when rows were left out.
+        /// </summary>
+        public string ToHtmlTable(out int rowsIncluded)
+        {
+            const string cellStyle = "border:1px solid #a0a0a0;padding:2px 6px;vertical-align:top;";
+            var enc = new Func<string, string>(v =>
+            {
+                v = v ?? "";
+                if (v.Length > Limits.HtmlMaxCellChars) v = v.Substring(0, Limits.HtmlMaxCellChars) + "…";
+                return System.Net.WebUtility.HtmlEncode(v).Replace("\r\n", "<br>").Replace("\n", "<br>").Replace("\r", "<br>");
+            });
+            rowsIncluded = Math.Min(Rows.Count, Limits.HtmlMaxRows);
+            long total = Math.Max(TotalRows, Rows.Count);
+            var sb = new System.Text.StringBuilder();
+            sb.Append("<table style=\"border-collapse:collapse;font-family:'Segoe UI',Arial,sans-serif;font-size:10pt;\">");
+            if (total > rowsIncluded)
+                sb.Append("<caption style=\"text-align:left;font-weight:bold;padding:2px 0;\">")
+                  .Append(enc($"{Label}: first {rowsIncluded:N0} of {total:N0} rows")).Append("</caption>");
+            sb.Append("<tr>");
+            foreach (var c in Columns)
+                sb.Append("<th style=\"").Append(cellStyle).Append("background:#e8e8e8;text-align:left;\">")
+                  .Append(enc(string.IsNullOrEmpty(c) ? "(No column name)" : c)).Append("</th>");
+            sb.Append("</tr>");
+            for (int r = 0; r < rowsIncluded; r++)
+            {
+                sb.Append("<tr>");
+                var row = Rows[r];
+                for (int c = 0; c < row.Length; c++)
+                    sb.Append("<td style=\"").Append(cellStyle).Append(Kinds[c] == ColumnKind.Number ? "text-align:right;" : "").Append("\">")
+                      .Append(enc(row[c])).Append("</td>");
+                sb.Append("</tr>");
+            }
+            sb.Append("</table>");
+            return sb.ToString();
+        }
+
+        /// <summary>Tab-separated header + the first <paramref name="rows"/> rows (plain-text companion of the HTML copy).</summary>
+        public string ToTabText(int rows)
+        {
+            var sb = new System.Text.StringBuilder();
+            sb.Append(string.Join("\t", Columns)).Append("\r\n");
+            for (int r = 0; r < rows && r < Rows.Count; r++) sb.Append(string.Join("\t", Rows[r].Select(v => v ?? ""))).Append("\r\n");
+            return sb.ToString();
+        }
+
         private static string CsvQuote(string v)
         {
             if (v == null) return "";
@@ -76,9 +160,7 @@ namespace ResultsHistory
             foreach (var r in rows)
             {
                 Rows.Add(r);
-                long b = 0;
-                foreach (var c in r) b += (long)(c?.Length ?? 0) * 2 + Limits.PerCellOverheadBytes;
-                EstimatedBytes += b;
+                EstimatedBytes += RowBytes(r);
             }
             Version++;
         }
@@ -94,6 +176,7 @@ namespace ResultsHistory
                     case CopyState.Stopped: return $"Partial copy: {shown:N0} of {TotalRows:N0} rows. {StateDetail}";
                     case CopyState.Failed: return $"Partial copy: {shown:N0} of {TotalRows:N0} rows. The copy failed and was stopped.";
                 }
+                if (MemoryLimited) return $"TRUNCATED: first {shown:N0} of {TotalRows:N0} rows kept (memory limit {Limits.MaxBytesPerResultSet / (1024 * 1024):N0} MB per result)";
                 return Truncated ? $"TRUNCATED: first {shown:N0} of {TotalRows:N0} rows kept (limit {Limits.MaxRowsPerResultSet:N0})"
                                  : $"{shown:N0} row{(shown == 1 ? "" : "s")}";
             }

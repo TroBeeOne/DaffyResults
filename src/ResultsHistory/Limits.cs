@@ -10,7 +10,31 @@ namespace ResultsHistory
         public const int MaxTabsPerWindow = 50;
 
         /// <summary>Approximate memory ceiling across all windows (UTF-16 chars * 2 + per-cell overhead). Oldest tabs dropped first.</summary>
-        public const long MaxTotalBytes = 256L * 1024 * 1024;
+        public const long MaxTotalBytes = 512L * 1024 * 1024;
+
+        /// <summary>Approximate memory ceiling for ONE result set. Copying stops there and the tab is marked truncated.</summary>
+        public const long MaxBytesPerResultSet = 128L * 1024 * 1024;
+
+        /// <summary>Characters of a value shown in the grid (compact view). The full value is kept and copied.</summary>
+        public const int DisplayChars = 250;
+
+        /// <summary>Widest a column starts out (device-independent pixels, about 50 characters). Users can drag it wider.</summary>
+        public const double MaxInitialColumnWidth = 300;
+
+        /// <summary>Bytes of a binary value shown in the grid, as hex, before "… (N bytes)".</summary>
+        public const int BinaryDisplayBytes = 64;
+
+        /// <summary>Rows included in "Copy as HTML table" (a caption says so when the result has more).</summary>
+        public const int HtmlMaxRows = 500;
+
+        /// <summary>Characters per cell in "Copy as HTML table"; longer values end in "…".</summary>
+        public const int HtmlMaxCellChars = 1_000;
+
+        /// <summary>Excel's limit on characters in one cell; longer values are cut on export.</summary>
+        public const int ExcelMaxCellChars = 32_767;
+
+        /// <summary>SSMS's default "Maximum characters retrieved" for non-XML data; values this long may have been cut by SSMS.</summary>
+        public const int SsmsNonXmlCharLimit = 65_535;
 
         /// <summary>
         /// Time budget (ms) for copying rows on the UI thread when a query completes. Whatever is left is copied

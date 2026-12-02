@@ -16,6 +16,7 @@ namespace ResultsHistory
         public readonly CancellationTokenSource Cts = new CancellationTokenSource();
         public readonly ManualResetEventSlim Done = new ManualResetEventSlim(false);
         public string StopReason;
+        public volatile bool MemoryLimited;
     }
 
     /// <summary>
@@ -182,21 +183,29 @@ namespace ResultsHistory
                 var cols = _internals.GetColumnNames(rs);
                 var total = _internals.GetTotalRows(rs);
                 var dc = Math.Min(cols.Length, _internals.GetDataColumnCount(rs));
-                var tab = new HistoryTab(w, ++w.TabCounter, queryText, run, i + 1, n, now, cols, total);
+                var tab = new HistoryTab(w, ++w.TabCounter, queryText, run, i + 1, n, now, cols, _internals.GetColumnTypes(rs, cols.Length), total);
                 long want = Math.Min(total, Limits.MaxRowsPerResultSet);
 
                 if (want > 0)
                 {
                     var view = _internals.OpenOwnView(rs) ?? throw new InvalidOperationException("result storage not available");
                     var rows = new List<string[]>();
-                    long r = 0;
+                    long r = 0, bytes = tab.EstimatedBytes;
+                    bool full = false;
                     try
                     {
-                        while (r < want && sw.ElapsedMilliseconds < budget) rows.Add(ReadRow(view, r++, dc));
+                        while (r < want && sw.ElapsedMilliseconds < budget)
+                        {
+                            var row = ReadRow(view, r++, dc);
+                            bytes += HistoryTab.RowBytes(row);
+                            if (bytes > Limits.MaxBytesPerResultSet) { full = true; break; }
+                            rows.Add(row);
+                        }
                     }
                     catch { DisposeView(view); throw; }
                     tab.AddRows(rows);
-                    if (r < want) StartBackground(tab, view, r, want, dc);
+                    if (full) { tab.MemoryLimited = true; DisposeView(view); }
+                    else if (r < want) StartBackground(tab, view, r, want, dc, bytes);
                     else DisposeView(view);
                 }
                 _store.AddTab(tab);
@@ -228,7 +237,7 @@ namespace ResultsHistory
 
         // ------------------------------------------------------------------ background copy
 
-        private void StartBackground(HistoryTab tab, object view, long from, long to, int cols)
+        private void StartBackground(HistoryTab tab, object view, long from, long to, int cols, long bytesSoFar)
         {
             var p = new PendingCopy { Tab = tab };
             tab.Pending = p;
@@ -246,7 +255,10 @@ namespace ResultsHistory
                     {
                         if (p.Cts.IsCancellationRequested) break;
                         if (slow && r % 5 == 0) Thread.Sleep(1);
-                        rows.Add(ReadRow(view, r, cols));
+                        var row = ReadRow(view, r, cols);
+                        bytesSoFar += HistoryTab.RowBytes(row);
+                        if (bytesSoFar > Limits.MaxBytesPerResultSet) { p.MemoryLimited = true; break; }
+                        rows.Add(row);
                     }
                 }
                 catch (Exception ex) { error = ex; }
@@ -271,6 +283,7 @@ namespace ResultsHistory
                 var tab = p.Tab;
                 tab.Pending = null;
                 tab.AddRows(rows);
+                tab.MemoryLimited |= p.MemoryLimited;
                 if (error != null) { tab.State = CopyState.Failed; Log.Error("background copy", error); }
                 else if (p.Cts.IsCancellationRequested) { tab.State = CopyState.Stopped; tab.StateDetail = p.StopReason; }
                 else tab.State = CopyState.Complete;

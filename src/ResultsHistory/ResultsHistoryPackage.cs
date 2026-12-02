@@ -17,10 +17,11 @@ namespace ResultsHistory
 {
     [PackageRegistration(UseManagedResourcesOnly = true, AllowsBackgroundLoading = true)]
     [Guid(PackageGuidString)]
-    [ProvideMenuResource("Menus.ctmenu", 1)]
+    [ProvideMenuResource("Menus.ctmenu", 3)]
     [ProvideAutoLoad(VSConstants.UICONTEXT.ShellInitialized_string, PackageAutoLoadFlags.BackgroundLoad)]
     [ProvideToolWindow(typeof(HistoryToolWindow), Style = VsDockStyle.Tabbed, Window = "34E76E81-EE4A-11D0-AE2E-00A0C90FFFC3", Transient = true)]
     [ProvideOptionPage(typeof(OptionsPage), "Results History", "General", 0, 0, true)]
+    [ProvideBindingPath]   // so Sylvan.Data.Excel.dll is found in the extension's folder
     public sealed class ResultsHistoryPackage : AsyncPackage, IVsSelectionEvents, IVsRunningDocTableEvents
     {
         public const string PackageGuidString = "8d2f6a1c-5b3e-4f7a-9c10-2e4d6b8a0f13";
@@ -73,6 +74,22 @@ namespace ResultsHistory
                 Add(mcs, 0x0201, (s, e) => { Capture.TestSlowCopy = !Capture.TestSlowCopy; Log.Info($"test: slow copy = {Capture.TestSlowCopy}"); }, TestStatus);
                 Add(mcs, 0x0202, (s, e) => DumpState(), TestStatus);
                 Add(mcs, 0x0203, (s, e) => { var t = CurrentWindow?.Tabs.FirstOrDefault(); if (t != null) Store.CloseTab(t); }, TestStatus);
+                // Test only: export the current window's tabs to %TEMP%\rh-testexport.xlsx, and copy its last tab as HTML.
+                Add(mcs, 0x0204, (s, e) =>
+                {
+                    var tabs = CurrentWindow?.Tabs.ToList() ?? new List<HistoryTab>();
+                    var path = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "rh-testexport.xlsx");
+                    ExcelExport.Write(path, tabs.Select(ExcelExport.Snapshot).ToList());
+                    if (tabs.Count > 0) HistoryControl.CopyHtml(tabs[tabs.Count - 1]);
+                    Log.Info($"test: exported {tabs.Count} tab(s) to {path}");
+                }, TestStatus);
+                // Test only: run the search bar on the selected tab. Argument: "term[|case|whole|filter|col=N|next|prev|close]".
+                Add(mcs, 0x0205, (s, e) =>
+                {
+                    var spec = (e as OleMenuCmdEventArgs)?.InValue as string;
+                    var control = FindToolWindow(typeof(HistoryToolWindow), 0, false)?.Content as HistoryControl;
+                    Log.Info($"test: search '{spec}' -> {control?.Search.TestRun(spec) ?? "no window"}");
+                }, TestStatus);
 
                 _monSel = (IVsMonitorSelection)await GetServiceAsync(typeof(SVsShellMonitorSelection));
                 _monSel.AdviseSelectionEvents(this, out _selCookie);
@@ -99,6 +116,7 @@ namespace ResultsHistory
         {
             var cmd = new OleMenuCommand((s, e) => Guard("command " + id, () => exec(s, e)), new CommandID(CmdSet, id));
             if (status != null) cmd.BeforeQueryStatus += (s, e) => Guard("status " + id, () => status(s, e));
+            if (id == 0x0205) cmd.ParametersDescription = "$";   // test search takes an argument
             mcs.AddCommand(cmd);
         }
 
@@ -258,6 +276,7 @@ namespace ResultsHistory
             {
                 Capture.UnhookAll("Stopped because Results History was turned off.");
                 Store.ClearEverything();
+                ValueViewer.CloseAll();
                 Log.Info("disabled by user: all hooks removed, history cleared");
             }
             else Log.Info("enabled by user");
@@ -269,6 +288,7 @@ namespace ResultsHistory
         {
             ThreadHelper.ThrowIfNotOnUIThread();
             if (Store == null) return;
+            ValueViewer.CloseAll();
             Capture?.CancelAll("Stopped because the history was cleared.");
             long bytes = Store.TotalBytes;
             int tabs = 0;
@@ -340,7 +360,7 @@ namespace ResultsHistory
             {
                 sb.AppendLine($"  window {w.Id} '{w.Caption}' history={(w.HistoryOn ? "on" : "off")} runs={w.RunCounter} tabs={w.Tabs.Count} status='{w.Status}'");
                 foreach (var t in w.Tabs)
-                    sb.AppendLine($"    [{t.Label}] {t.Details} | cols={t.Columns.Length} rows={t.Rows.Count}/{t.TotalRows} state={t.State} truncated={t.Truncated} bytes={t.EstimatedBytes:N0}");
+                    sb.AppendLine($"    [{t.Label}] {t.Details} | cols={t.Columns.Length} rows={t.Rows.Count}/{t.TotalRows} state={t.State} truncated={t.Truncated} bytes={t.EstimatedBytes:N0} types={string.Join(",", t.ColumnTypes)}");
             }
             Log.Info(sb.ToString());
         }

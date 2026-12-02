@@ -101,6 +101,25 @@
           <LocCanonicalName>.ResultsHistory.TestCloseFirstTab</LocCanonicalName>
         </Strings>
       </Button>
+      <Button guid="guidResultsHistoryCmdSet" id="cmdTestExport" priority="0x0105" type="Button">
+        <Parent guid="guidResultsHistoryCmdSet" id="grpTools" />
+        <CommandFlag>CommandWellOnly</CommandFlag>
+        <Strings>
+          <ButtonText>Results History Test: Export</ButtonText>
+          <CanonicalName>.ResultsHistory.TestExport</CanonicalName>
+          <LocCanonicalName>.ResultsHistory.TestExport</LocCanonicalName>
+        </Strings>
+      </Button>
+      <Button guid="guidResultsHistoryCmdSet" id="cmdTestSearch" priority="0x0106" type="Button">
+        <Parent guid="guidResultsHistoryCmdSet" id="grpTools" />
+        <CommandFlag>CommandWellOnly</CommandFlag>
+        <CommandFlag>AllowParams</CommandFlag>
+        <Strings>
+          <ButtonText>Results History Test: Search</ButtonText>
+          <CanonicalName>.ResultsHistory.TestSearch</CanonicalName>
+          <LocCanonicalName>.ResultsHistory.TestSearch</LocCanonicalName>
+        </Strings>
+      </Button>
     </Buttons>
   </Commands>
 
@@ -117,6 +136,8 @@
       <IDSymbol name="cmdTestSlow" value="0x0201" />
       <IDSymbol name="cmdTestDump" value="0x0202" />
       <IDSymbol name="cmdTestCloseFirst" value="0x0203" />
+      <IDSymbol name="cmdTestExport" value="0x0204" />
+      <IDSymbol name="cmdTestSearch" value="0x0205" />
     </GuidSymbol>
     <!-- From SSMS 22 SQLEditors.dll Menus.ctmenu: the "Results To" group. -->
     <GuidSymbol name="guidSqlQueryEditorGroup" value="{33f13ac3-80bb-4ecb-85bc-225435603a5e}">
