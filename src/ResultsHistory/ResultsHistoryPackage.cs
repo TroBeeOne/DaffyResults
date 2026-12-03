@@ -17,7 +17,7 @@ namespace ResultsHistory
 {
     [PackageRegistration(UseManagedResourcesOnly = true, AllowsBackgroundLoading = true)]
     [Guid(PackageGuidString)]
-    [ProvideMenuResource("Menus.ctmenu", 3)]
+    [ProvideMenuResource("Menus.ctmenu", 8)]
     [ProvideAutoLoad(VSConstants.UICONTEXT.ShellInitialized_string, PackageAutoLoadFlags.BackgroundLoad)]
     [ProvideToolWindow(typeof(HistoryToolWindow), Style = VsDockStyle.Tabbed, Window = "34E76E81-EE4A-11D0-AE2E-00A0C90FFFC3", Transient = true)]
     [ProvideOptionPage(typeof(OptionsPage), "Results History", "General", 0, 0, true)]
@@ -70,6 +70,9 @@ namespace ResultsHistory
                 Add(mcs, 0x0101, (s, e) => ShowToolWindow(activate: true), null);
                 Add(mcs, 0x0102, OnToggleEnabled, (s, e) => { var c = (OleMenuCommand)s; c.Checked = Enabled; c.Text = "Results History Enabled"; });
                 Add(mcs, 0x0103, (s, e) => Store.CloseAll(CurrentWindow), null);
+                // Optional argument (Command Window / automation): a file to open in the dialog straight away.
+                Add(mcs, 0x0104, (s, e) => { if (_currentEditor?.Target is object ed && Enabled && !SelfDisabled) ExcelImportWindow.ShowFor(ed, CurrentCaption, ((e as OleMenuCmdEventArgs)?.InValue as string)?.Trim().Trim('"')); },
+                    (s, e) => { var c = (OleMenuCommand)s; c.Visible = true; c.Enabled = _currentEditor?.Target != null && Enabled && !SelfDisabled; });
                 Add(mcs, 0x0200, (s, e) => { Capture.TestFailRemaining = Limits.MaxConsecutiveFailures; Log.Info("test: next captures will fail"); }, TestStatus);
                 Add(mcs, 0x0201, (s, e) => { Capture.TestSlowCopy = !Capture.TestSlowCopy; Log.Info($"test: slow copy = {Capture.TestSlowCopy}"); }, TestStatus);
                 Add(mcs, 0x0202, (s, e) => DumpState(), TestStatus);
@@ -90,6 +93,9 @@ namespace ResultsHistory
                     var control = FindToolWindow(typeof(HistoryToolWindow), 0, false)?.Content as HistoryControl;
                     Log.Info($"test: search '{spec}' -> {control?.Search.TestRun(spec) ?? "no window"}");
                 }, TestStatus);
+
+                // Test only: the import dialog's code path without the dialog. Argument: "path[|replace]".
+                Add(mcs, 0x0207, (s, e) => Log.Info("test: import excel -> " + TestImportExcel((e as OleMenuCmdEventArgs)?.InValue as string)), TestStatus);
 
                 _monSel = (IVsMonitorSelection)await GetServiceAsync(typeof(SVsShellMonitorSelection));
                 _monSel.AdviseSelectionEvents(this, out _selCookie);
@@ -116,7 +122,7 @@ namespace ResultsHistory
         {
             var cmd = new OleMenuCommand((s, e) => Guard("command " + id, () => exec(s, e)), new CommandID(CmdSet, id));
             if (status != null) cmd.BeforeQueryStatus += (s, e) => Guard("status " + id, () => status(s, e));
-            if (id == 0x0205) cmd.ParametersDescription = "$";   // test search takes an argument
+            if (id == 0x0104 || id == 0x0205 || id == 0x0207) cmd.ParametersDescription = "$";   // commands that take an argument
             mcs.AddCommand(cmd);
         }
 
@@ -349,6 +355,29 @@ namespace ResultsHistory
                 }
                 catch (Exception ex) { Log.Error("Notify", ex); }
             });
+        }
+
+        /// <summary>Test hook: survey a workbook, use the default temp names, load every loadable sheet (synchronously).</summary>
+        private string TestImportExcel(string arg)
+        {
+            var parts = (arg ?? "").Split('|');
+            string path = parts[0].Trim().Trim('"');
+            bool replace = parts.Skip(1).Any(p => p.Trim() == "replace");
+            var conn = SsmsInternals.GetWindowConnection(_currentEditor?.Target, out var why);
+            if (conn == null) return "no connection: " + why;
+            var bytes = System.IO.File.ReadAllBytes(path);
+            var sheets = ImportFile.Survey(bytes, path, CancellationToken.None);
+            var sb = new StringBuilder();
+            foreach (var s in sheets)
+                sb.Append($"\n  sheet '{s.Sheet}' -> {ImportFile.DefaultTempName(s)}: header row {s.HeaderRow}, {s.Rows:N0} rows, " +
+                          (s.Loadable ? string.Join(", ", s.Columns.Select(c => $"{c.Letter}:{c.Name} {c.SqlType}")) : "SKIPPED " + s.Problem));
+            var jobs = sheets.Where(s => s.Loadable).Select(s => new TempTableLoader.Job { Info = s, TempName = ImportFile.DefaultTempName(s) }).ToList();
+            var problem = TempTableLoader.Preflight(conn, jobs, replace);
+            if (problem != null) return "preflight: " + problem + sb;
+            var sw = System.Diagnostics.Stopwatch.StartNew();
+            TempTableLoader.Run(conn, ImportFile.Opener(bytes, path), jobs, replace, CancellationToken.None);
+            foreach (var j in jobs) sb.Append($"\n  {j.TempName}: {j.Result}");
+            return $"done in {sw.ElapsedMilliseconds} ms" + sb;
         }
 
         private void DumpState()

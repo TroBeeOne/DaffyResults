@@ -9,7 +9,7 @@
     <Authors>TroBeeOne</Authors>
     <Product>Results History for SSMS</Product>
     <Copyright>Copyright (c) 2026 TroBeeOne. MIT License.</Copyright>
-    <Version>0.2.2</Version>
+    <Version>0.3.0</Version>
     <VSSDKBuildToolsAutoSetup>true</VSSDKBuildToolsAutoSetup>
     <GeneratePkgDefFile>true</GeneratePkgDefFile>
     <DeployExtension>false</DeployExtension>
@@ -25,6 +25,8 @@
     <PackageReference Include="Microsoft.VSSDK.BuildTools" Version="18.11.1034" />
     <!-- Excel export (MIT). Shipped in the VSIX; the package registers its folder with ProvideBindingPath. -->
     <PackageReference Include="Sylvan.Data.Excel" Version="0.5.8" />
+    <!-- CSV import (MIT, same author). Shipped in the VSIX like Sylvan.Data.Excel. -->
+    <PackageReference Include="Sylvan.Data.Csv" Version="1.4.4" />
   </ItemGroup>
 
   <ItemGroup>

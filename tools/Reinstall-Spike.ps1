@@ -1,4 +1,4 @@
-# Build, uninstall and reinstall the Phase 0 spike VSIX into SSMS 22 (closes SSMS first).
+﻿# Build, uninstall and reinstall the Phase 0 spike VSIX into SSMS 22 (closes SSMS first).
 param([switch]$UninstallOnly, [switch]$NoBuild)
 $ErrorActionPreference = 'Stop'
 $ide = 'C:\Program Files\Microsoft SQL Server Management Studio 22\Release\Common7\IDE'

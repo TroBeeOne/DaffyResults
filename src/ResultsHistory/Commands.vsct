@@ -31,6 +31,22 @@
         </Strings>
       </Button>
 
+      <!-- Load an Excel workbook into #temp tables of this query window's session (right after the toggle). -->
+      <Button guid="guidResultsHistoryCmdSet" id="cmdImportExcel" priority="0x0005" type="Button">
+        <Parent guid="guidSqlQueryEditorGroup" id="IDG_SQLWB_SQL_EXEC_RESULTS" />
+        <Icon guid="ImageCatalogGuid" id="ExcelWorksheetView" />
+        <CommandFlag>IconIsMoniker</CommandFlag>
+        <CommandFlag>AllowParams</CommandFlag>
+        <CommandFlag>DynamicVisibility</CommandFlag>
+        <CommandFlag>DefaultInvisible</CommandFlag>
+        <Strings>
+          <ButtonText>Load Excel or CSV into Temp Tables…</ButtonText>
+          <ToolTipText>Load Excel or CSV into Temp Tables: each sheet (or CSV file) becomes a #temp table in this query window's session</ToolTipText>
+          <CanonicalName>.ResultsHistory.LoadExcel</CanonicalName>
+          <LocCanonicalName>.ResultsHistory.LoadExcel</LocCanonicalName>
+        </Strings>
+      </Button>
+
       <Button guid="guidResultsHistoryCmdSet" id="cmdShowWindow" priority="0x0100" type="Button">
         <Parent guid="guidResultsHistoryCmdSet" id="grpView" />
         <Icon guid="ImageCatalogGuid" id="History" />
@@ -120,6 +136,17 @@
           <LocCanonicalName>.ResultsHistory.TestSearch</LocCanonicalName>
         </Strings>
       </Button>
+
+      <Button guid="guidResultsHistoryCmdSet" id="cmdTestImportExcel" priority="0x0108" type="Button">
+        <Parent guid="guidResultsHistoryCmdSet" id="grpTools" />
+        <CommandFlag>CommandWellOnly</CommandFlag>
+        <CommandFlag>AllowParams</CommandFlag>
+        <Strings>
+          <ButtonText>Results History Test: Import Excel</ButtonText>
+          <CanonicalName>.ResultsHistory.TestImportExcel</CanonicalName>
+          <LocCanonicalName>.ResultsHistory.TestImportExcel</LocCanonicalName>
+        </Strings>
+      </Button>
     </Buttons>
   </Commands>
 
@@ -138,6 +165,8 @@
       <IDSymbol name="cmdTestCloseFirst" value="0x0203" />
       <IDSymbol name="cmdTestExport" value="0x0204" />
       <IDSymbol name="cmdTestSearch" value="0x0205" />
+      <IDSymbol name="cmdTestImportExcel" value="0x0207" />
+      <IDSymbol name="cmdImportExcel" value="0x0104" />
     </GuidSymbol>
     <!-- From SSMS 22 SQLEditors.dll Menus.ctmenu: the "Results To" group. -->
     <GuidSymbol name="guidSqlQueryEditorGroup" value="{33f13ac3-80bb-4ecb-85bc-225435603a5e}">

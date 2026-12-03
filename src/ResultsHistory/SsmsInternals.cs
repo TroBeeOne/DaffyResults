@@ -157,6 +157,30 @@ namespace ResultsHistory
         /// <summary>Read one cell (storage column index, i.e. 0 = first data column) as SSMS's display string.</summary>
         public string ReadCell(object view, long row, int col) => _getCellString(view, row, col);
 
+        // ---- Excel import: the query window's own connection (same session/SPID as the window) ----
+        // ScriptAndResultsEditorControl.m_connection (IDbConnection, a Microsoft.Data.SqlClient.SqlConnection in SSMS 22),
+        // .IsExecuting and SqlScriptEditorControl.IsMultipleServerConnection. Resolved on use; missing means "not available".
+
+        /// <summary>The window's live connection, or null with a reason the user can read.</summary>
+        public static System.Data.IDbConnection GetWindowConnection(object editor, out string why)
+        {
+            why = null;
+            if (editor == null) { why = "No query window is active."; return null; }
+            if (FindProp(editor.GetType(), "IsExecuting")?.GetValue(editor, null) is bool busy && busy)
+            { why = "The query window is running a query. Wait for it to finish."; return null; }
+            if (FindProp(editor.GetType(), "IsMultipleServerConnection")?.GetValue(editor, null) is bool multi && multi)
+            { why = "This query window is connected to several servers. Use a window connected to one server."; return null; }
+            var f = FindField(editor.GetType(), "m_connection");
+            if (f == null) { why = "This SSMS version does not expose the query window's connection."; return null; }
+            if (!(f.GetValue(editor) is System.Data.IDbConnection conn)) { why = "The query window is not connected. Connect it first."; return null; }
+            if (conn.State != System.Data.ConnectionState.Open) { why = "The query window's connection is " + conn.State + ". Run any query to reconnect it, then try again."; return null; }
+            return conn;
+        }
+
+        /// <summary>True while the window runs a query (or if that cannot be read: be safe).</summary>
+        public static bool IsWindowExecuting(object editor) =>
+            !(FindProp(editor?.GetType(), "IsExecuting")?.GetValue(editor, null) is bool b) || b;
+
         private static FieldInfo FindField(Type t, string name)
         {
             for (; t != null; t = t.BaseType) { var f = t.GetField(name, Inst | BindingFlags.DeclaredOnly); if (f != null) return f; }

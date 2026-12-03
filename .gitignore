@@ -10,6 +10,10 @@ obj/
 
 # Kept local for now
 /FINDINGS.md
+/SSMS-Results-History-Spike.md
+
+# Local working material: update folders, reference copies of other repos
+/context/
 
 # Decompiled from SSMS's own SQLEditors.dll (Microsoft's content); reference only, not needed to build
 /SQLEditors.h

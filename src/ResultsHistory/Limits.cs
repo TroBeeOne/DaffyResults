@@ -15,6 +15,9 @@ namespace ResultsHistory
         /// <summary>Approximate memory ceiling for ONE result set. Copying stops there and the tab is marked truncated.</summary>
         public const long MaxBytesPerResultSet = 128L * 1024 * 1024;
 
+        /// <summary>Largest workbook "Load Excel into Temp Tables" reads (it is held in memory while the dialog is open).</summary>
+        public const long ExcelImportMaxFileBytes = 200L * 1024 * 1024;
+
         /// <summary>Characters of a value shown in the grid (compact view). The full value is kept and copied.</summary>
         public const int DisplayChars = 250;
 

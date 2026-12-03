@@ -72,7 +72,7 @@ To install a build by hand, use the PowerShell commands in [Quick install](#inst
 
 **Where it is installed:** per user, under
 `%LOCALAPPDATA%\Microsoft\SSMS\22.0_<instanceId>\Extensions\<random folder>\`
-That folder holds `ResultsHistory.dll`, `Sylvan.Data.Excel.dll`, `ResultsHistory.pkgdef` and the manifest. No SSMS program files are changed.
+That folder holds `ResultsHistory.dll`, `Sylvan.Data.Excel.dll`, `Sylvan.Data.Csv.dll`, `ResultsHistory.pkgdef` and the manifest. No SSMS program files are changed.
 
 ## Manual removal if SSMS will not start
 
@@ -105,6 +105,13 @@ SSMS 22 has **no** `/safemode` switch. It rejects it as an unknown switch.
 8. **Ctrl+C** copies the selected cells with their full values. One cell is copied exactly, line breaks included. Several cells are copied as tab-separated rows, with line breaks inside values turned into spaces so the rows paste cleanly.
 
 9. **Search** (magnifying glass at the right end of the tab row, or **F3**) searches the full values of the selected tab only. Type to search; **Enter** or **F3** goes to the next match, **Shift+Enter** or **Shift+F3** to the previous one, **Esc** closes. The count shows "3 of 41". The gear button has options: **Match case**, **Whole cell only**, **Show only matching rows**, and **Search in** one column or all. Row numbers keep their original values while filtered or sorted. Closing the search removes the filter.
+
+10. **Load Excel or CSV into Temp Tables** (the Excel button right after the Results History button, also under **Query → Results To**). Drop a file on the dialog, or click **Browse…**. Each sheet of an Excel workbook (`.xlsx`, `.xlsm`, `.xlsb`, `.xls`) becomes one temp table; a CSV file (`.csv`, `.tsv`, `.txt`) becomes one. The dialog lists each table's name, row and column counts, and the SQL type picked for every column. Untick sheets you don't want and rename tables as needed, then click **Create temp tables**. Query them in the same window, for example `SELECT TOP (10) * FROM #Customers;`.
+    - **Only local temp tables.** Names must start with a single `#`. Real tables and global `##` temp tables are refused. The tables belong to that query window's session and disappear when it disconnects or closes. Even read-only logins can create temp tables.
+    - **Types** come from every value in the column, not a sample: `int`/`bigint`, `float` (Excel numbers), `decimal(p,s)` (CSV numbers), `date`, `datetime2(3)`, `time(3)` (Excel), `bit`, and otherwise `nvarchar(n)` sized to the longest value (`nvarchar(max)` past 4,000). A column that mixes kinds is text. In CSV files, values with leading zeros (ZIP codes, ids) stay text, and dates must be `yyyy-MM-dd[ HH:mm:ss]` or this PC's short date format.
+    - **Headers:** the first non-blank row is the header when all of it is text; otherwise the columns are named `column_A…` (Excel) or `column_1…` (CSV). Hidden sheets are skipped, and so are sheets not laid out as a single table, such as a title above a wider table. The dialog says why.
+    - The window must be connected, idle and have **no open transaction** (commit or roll back first). If a name already exists in the session, the dialog says so; tick **Replace temp tables that already exist** to drop and recreate it.
+    - The file is read into memory (up to 200 MB) and loaded with SQL Server bulk copy over the window's own connection. Nothing is written to disk. While loading, SSMS waits; **Cancel** stops it, and a half-loaded table is dropped.
 
 Results History only has what SSMS kept: SSMS cuts non-XML values at 65,535 characters and XML at 2 MB by default (**Tools → Options → Query Results → SQL Server → Results to Grid → Maximum characters retrieved**).
 
@@ -143,7 +150,7 @@ All limits live in `src\ResultsHistory\Limits.cs`:
 
 Diagnostics go to **View → Output → "Results History"**: lifecycle events and errors only. Result data and connection strings are never logged.
 
-Test hooks (`ResultsHistory.TestFailCaptures`, `TestSlowCopy`, `TestDumpState`, `TestCloseFirstTab`, `TestExport`, `TestSearch`) only work when SSMS is started with the environment variable `RESULTSHISTORY_TESTHOOKS=1`. `tools\SpikeDriver.ps1` drives SSMS through DTE for the acceptance tests.
+Test hooks (`ResultsHistory.TestFailCaptures`, `TestSlowCopy`, `TestDumpState`, `TestCloseFirstTab`, `TestExport`, `TestSearch`, `TestImportExcel`) only work when SSMS is started with the environment variable `RESULTSHISTORY_TESTHOOKS=1`. `tools\SpikeDriver.ps1` drives SSMS through DTE for the acceptance tests.
 
 ## License
 
@@ -151,7 +158,7 @@ Copyright (c) 2026 TroBeeOne. Released under the [MIT License](LICENSE). The lic
 
 ## Third-party software
 
-Excel export uses [Sylvan.Data.Excel](https://github.com/MarkPflug/Sylvan.Data.Excel) 0.5.8 by Mark Pflug, MIT License. `Sylvan.Data.Excel.dll` ships inside the VSIX next to `ResultsHistory.dll`; it has no other dependencies. Its full license text is in [THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt), which is also included in the VSIX and installed with the extension.
+Excel export and Excel loading use [Sylvan.Data.Excel](https://github.com/MarkPflug/Sylvan.Data.Excel) 0.5.8, and CSV loading uses [Sylvan.Data.Csv](https://github.com/MarkPflug/Sylvan) 1.4.4, both by Mark Pflug, MIT License. `Sylvan.Data.Excel.dll` and `Sylvan.Data.Csv.dll` ship inside the VSIX next to `ResultsHistory.dll`; they have no other dependencies. Its full license text is in [THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt), which is also included in the VSIX and installed with the extension.
 
 ## Repository layout
 
