@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.ComponentModel;
@@ -21,9 +21,11 @@ using Microsoft.VisualStudio.Shell;
 namespace ResultsHistory
 {
     /// <summary>
-    /// "Load Excel into Temp Tables": drop (or browse to) a workbook, review one temp table per sheet, rename,
-    /// then create them in the query window's own session. Modal over SSMS, so no query can start in the window
-    /// while its connection is in use. The file is read into memory; nothing is written to disk.
+    /// "Load Excel, CSV or Parquet into Temp Tables": drop (or browse to) a workbook, CSV file, Parquet file(s) or a
+    /// folder of Parquet files, review one temp table per sheet (a Parquet selection is one table), rename, then
+    /// create them in the query window's own session. Modal over SSMS, so no query can start in the window while its
+    /// connection is in use. Excel and CSV files are read into memory; Parquet is read from disk as it loads.
+    /// Nothing is written to disk.
     /// </summary>
     internal sealed class ExcelImportWindow : Window
     {
@@ -42,16 +44,17 @@ namespace ResultsHistory
             private void Changed(string p) => PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(p));
         }
 
-        private const string DropHint = "Drop an Excel or CSV file here (.xlsx, .xlsm, .xlsb, .xls, .csv, .tsv, .txt)";
+        private const string DialogTitle = "Load Excel, CSV or Parquet into Temp Tables";
+        private const string DropHint = "Drop an Excel, CSV or Parquet file here, several Parquet files, or a folder of them";
 
         private readonly object _editor;
         private readonly ObservableCollection<SheetRow> _sheets = new ObservableCollection<SheetRow>();
         private readonly TextBlock _dropText, _status, _columnsLabel;
         private readonly DataGrid _sheetGrid, _columnGrid;
-        private readonly CheckBox _replace;
-        private readonly Button _browse, _create, _copySelects, _close;
-        private byte[] _file;
-        private string _path;
+        private readonly CheckBox _replace, _measure;
+        private readonly Button _browse, _folder, _create, _copySelects, _close;
+        private ImportFile.Source _source;
+        private string[] _paths;
         private CancellationTokenSource _cts;
         private bool _busy;
         private List<string> _created = new List<string>();
@@ -59,16 +62,16 @@ namespace ResultsHistory
         public static void ShowFor(object editor, string caption, string file = null)
         {
             var conn = SsmsInternals.GetWindowConnection(editor, out var why);
-            if (conn == null) { MessageBox.Show(why, "Load Excel or CSV into Temp Tables", MessageBoxButton.OK, MessageBoxImage.Information); return; }
+            if (conn == null) { MessageBox.Show(why, DialogTitle, MessageBoxButton.OK, MessageBoxImage.Information); return; }
             var w = new ExcelImportWindow(editor, caption, conn as DbConnection);
-            if (!string.IsNullOrEmpty(file)) w.Loaded += (s, e) => { if (ImportFile.Supported(file)) w.LoadFile(file); };
+            if (!string.IsNullOrEmpty(file)) w.Loaded += (s, e) => { if (ImportFile.CheckSelection(new[] { file }) == null) w.LoadPaths(new[] { file }); };
             w.ShowDialog();
         }
 
         private ExcelImportWindow(object editor, string caption, DbConnection conn)
         {
             _editor = editor;
-            Title = "Load Excel or CSV into Temp Tables - " + (caption ?? "query window");
+            Title = DialogTitle + " - " + (caption ?? "query window");
             Width = 900; Height = 640; MinWidth = 600; MinHeight = 420;
             ShowInTaskbar = false;
             WindowStartupLocation = WindowStartupLocation.CenterOwner;
@@ -82,7 +85,7 @@ namespace ResultsHistory
 
             // --- who the tables are for
             var intro = new TextBlock { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 8) };
-            intro.Inlines.Add(new Run("Each sheet (or the CSV file) becomes a temp table in this query window's session"));
+            intro.Inlines.Add(new Run("Each sheet (or the CSV file, or the Parquet file or folder) becomes a temp table in this query window's session"));
             if (conn != null) intro.Inlines.Add(new Run($" ({conn.DataSource}, database {conn.Database})"));
             intro.Inlines.Add(new Run(". Only #temp tables are created; they disappear when the window disconnects or closes."));
             DockPanel.SetDock(intro, Dock.Top);
@@ -98,8 +101,13 @@ namespace ResultsHistory
             _browse = MakeButton("Browse…");
             _browse.Margin = new Thickness(14, 0, 0, 0);
             _browse.Click += (s, e) => Browse();
+            _browse.ToolTip = "Choose a file, or several Parquet files that make up one table";
+            _folder = MakeButton("Folder…");
+            _folder.ToolTip = "Choose a folder of Parquet files: a table split into parts, with or without key=value partition folders";
+            _folder.Click += (s, e) => BrowseFolder();
             dropInner.Children.Add(_dropText);
             dropInner.Children.Add(_browse);
+            dropInner.Children.Add(_folder);
             drop.Children.Add(dropInner);
             DockPanel.SetDock(drop, Dock.Top);
             root.Children.Add(drop);
@@ -126,8 +134,16 @@ namespace ResultsHistory
             var left = new StackPanel();
             _replace = new CheckBox { Content = "Replace temp tables that already exist in this session", Margin = new Thickness(0, 0, 0, 4) };
             try { _replace.SetResourceReference(StyleProperty, VsResourceKeys.CheckBoxStyleKey); } catch { }
+            _measure = new CheckBox
+            {
+                Content = "Size Parquet text columns from the data (recommended; unticked: nvarchar(max), which skips a first read of the text columns but loads more slowly)",
+                IsChecked = true, Margin = new Thickness(0, 0, 0, 4), Visibility = Visibility.Collapsed,
+            };
+            try { _measure.SetResourceReference(StyleProperty, VsResourceKeys.CheckBoxStyleKey); } catch { }
+            _measure.Click += (s, e) => { if (!_busy && _paths != null && _source?.IsParquet == true) LoadPaths(_paths); };
             _status = new TextBlock { TextWrapping = TextWrapping.Wrap };
             left.Children.Add(_replace);
+            left.Children.Add(_measure);
             left.Children.Add(_status);
             bottom.Children.Add(left);
             DockPanel.SetDock(bottom, Dock.Bottom);
@@ -147,7 +163,7 @@ namespace ResultsHistory
                 ItemsSource = _sheets,
             };
             _sheetGrid.Columns.Add(new DataGridTemplateColumn { Header = "Load", CellTemplate = CheckTemplate(), Width = DataGridLength.SizeToHeader });
-            _sheetGrid.Columns.Add(new DataGridTextColumn { Header = "Sheet", Binding = new Binding(nameof(SheetRow.Sheet)), IsReadOnly = true, Width = new DataGridLength(1, DataGridLengthUnitType.Star) });
+            _sheetGrid.Columns.Add(new DataGridTextColumn { Header = "Sheet or file", Binding = new Binding(nameof(SheetRow.Sheet)), IsReadOnly = true, Width = new DataGridLength(1, DataGridLengthUnitType.Star) });
             _sheetGrid.Columns.Add(new DataGridTemplateColumn { Header = "Temp table name", CellTemplate = NameTemplate(), Width = new DataGridLength(1.3, DataGridLengthUnitType.Star) });
             _sheetGrid.Columns.Add(new DataGridTextColumn { Header = "Rows", Binding = new Binding(nameof(SheetRow.RowsText)), IsReadOnly = true, ElementStyle = RightAligned() });
             _sheetGrid.Columns.Add(new DataGridTextColumn { Header = "Columns", Binding = new Binding(nameof(SheetRow.ColumnsText)), IsReadOnly = true, ElementStyle = RightAligned() });
@@ -165,7 +181,7 @@ namespace ResultsHistory
                 AutoGenerateColumns = false, IsReadOnly = true, CanUserAddRows = false,
                 HeadersVisibility = DataGridHeadersVisibility.Column, GridLinesVisibility = DataGridGridLinesVisibility.Horizontal,
             };
-            _columnGrid.Columns.Add(new DataGridTextColumn { Header = "Excel column", Binding = new Binding(nameof(ExcelImport.Column.Letter)) });
+            _columnGrid.Columns.Add(new DataGridTextColumn { Header = "Source", Binding = new Binding(nameof(ExcelImport.Column.SourceText)) });
             _columnGrid.Columns.Add(new DataGridTextColumn { Header = "Column name", Binding = new Binding(nameof(ExcelImport.Column.Name)), Width = new DataGridLength(1, DataGridLengthUnitType.Star) });
             _columnGrid.Columns.Add(new DataGridTextColumn { Header = "SQL type", Binding = new Binding(nameof(ExcelImport.Column.SqlType)), Width = new DataGridLength(1, DataGridLengthUnitType.Star) });
             Grid.SetRow(_columnGrid, 2);
@@ -175,89 +191,107 @@ namespace ResultsHistory
             Content = root;
 
             AllowDrop = true;
-            DragOver += (s, e) => { e.Effects = !_busy && DroppedFile(e) != null ? DragDropEffects.Copy : DragDropEffects.None; e.Handled = true; };
-            DragEnter += (s, e) => { e.Effects = !_busy && DroppedFile(e) != null ? DragDropEffects.Copy : DragDropEffects.None; e.Handled = true; };
-            Drop += (s, e) => { var f = DroppedFile(e); if (f != null && !_busy) LoadFile(f); e.Handled = true; };
+            DragOver += (s, e) => { e.Effects = !_busy && DroppedPaths(e) != null ? DragDropEffects.Copy : DragDropEffects.None; e.Handled = true; };
+            DragEnter += (s, e) => { e.Effects = !_busy && DroppedPaths(e) != null ? DragDropEffects.Copy : DragDropEffects.None; e.Handled = true; };
+            Drop += (s, e) => { var p = DroppedPaths(e); if (p != null && !_busy) LoadPaths(p); e.Handled = true; };
             Closing += (s, e) => { if (_busy) { e.Cancel = true; _cts?.Cancel(); SetStatus("Cancelling…"); } };
-            Closed += (s, e) => { _cts?.Cancel(); _file = null; _sheets.Clear(); };
+            Closed += (s, e) => { _cts?.Cancel(); _source = null; _sheets.Clear(); };
             PreviewKeyDown += (s, e) => { if (e.Key == Key.Escape && !_busy && !(Keyboard.FocusedElement is TextBox)) { e.Handled = true; Close(); } };
             SetStatus("Choose a file to see its sheets.");
         }
 
         // ------------------------------------------------------------------ file
 
-        private static string DroppedFile(DragEventArgs e)
+        private static string[] DroppedPaths(DragEventArgs e)
         {
             if (!e.Data.GetDataPresent(DataFormats.FileDrop)) return null;
-            var files = e.Data.GetData(DataFormats.FileDrop) as string[];
-            if (files == null || files.Length != 1) return null;
-            return ImportFile.Supported(files[0]) ? files[0] : null;
+            var paths = e.Data.GetData(DataFormats.FileDrop) as string[];
+            return ImportFile.CheckSelection(paths) == null ? paths : null;
         }
 
         private void Browse()
         {
             var dlg = new Microsoft.Win32.OpenFileDialog
             {
-                Title = "Load Excel or CSV into Temp Tables",
+                Title = DialogTitle,
                 Filter = ImportFile.DialogFilter,
                 CheckFileExists = true,
+                Multiselect = true,   // several Parquet part files make one table
             };
-            if (dlg.ShowDialog(this) == true) LoadFile(dlg.FileName);
+            if (dlg.ShowDialog(this) != true) return;
+            var why = ImportFile.CheckSelection(dlg.FileNames);
+            if (why != null) SetStatus(why); else LoadPaths(dlg.FileNames);
         }
 
-        private void LoadFile(string path)
+        private void BrowseFolder()
+        {
+            string folder;
+            try { folder = FolderPicker.Pick(this, "Choose a folder of Parquet files"); }
+            catch (Exception ex) { SetStatus("The folder dialog could not be shown: " + ExcelImport.FirstLine(ex.Message)); Log.Error("FolderPicker", ex); return; }
+            if (folder != null) LoadPaths(new[] { folder });
+        }
+
+        private void LoadPaths(string[] paths)
         {
             _cts?.Cancel();
             _cts = new CancellationTokenSource();
             var ct = _cts.Token;
             _sheets.Clear(); _columnGrid.ItemsSource = null; _created.Clear();
             _create.IsEnabled = false; _copySelects.IsEnabled = false;
-            _file = null;
-            _path = path;
-            string name = System.IO.Path.GetFileName(path);
-            _dropText.Text = name + "  (drop another file to replace it)";
+            _source = null;
+            _paths = paths;
+            bool parquet = ImportFile.IsParquetSelection(paths);
+            bool measure = _measure.IsChecked == true;
+            _measure.Visibility = parquet ? Visibility.Visible : Visibility.Collapsed;
+            string name = paths.Length == 1 ? System.IO.Path.GetFileName(paths[0].TrimEnd('\\', '/')) : $"{paths.Length} Parquet files";
+            _dropText.Text = name + "  (drop something else to replace it)";
             SetStatus("Reading " + name + "…");
+            _browse.IsEnabled = _folder.IsEnabled = false;   // one read at a time; the Close button still works
 
             ThreadHelper.JoinableTaskFactory.RunAsync(async () =>
             {
-                byte[] bytes = null; List<ExcelImport.SheetInfo> sheets = null; string error = null;
+                ImportFile.Source source = null; string error = null;
                 try
                 {
                     await Task.Run(() =>
                     {
-                        // Shared read: a workbook that is open in Excel still loads. Copied into memory once.
-                        using (var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
-                        {
-                            if (fs.Length > Limits.ExcelImportMaxFileBytes)
-                                throw new InvalidDataException($"The file is {fs.Length / 1048576.0:N0} MB; the limit is {Limits.ExcelImportMaxFileBytes / 1048576} MB.");
-                            var ms = new MemoryStream((int)fs.Length);
-                            fs.CopyTo(ms);
-                            bytes = ms.ToArray();
-                        }
-                        sheets = ImportFile.Survey(bytes, path, ct);
+                        source = ImportFile.Read(paths, measure, ct, text =>
+                            ThreadHelper.JoinableTaskFactory.RunAsync(async () =>
+                            {
+                                await ThreadHelper.JoinableTaskFactory.SwitchToMainThreadAsync();
+                                if (!ct.IsCancellationRequested && IsLoaded) SetStatus(text);
+                            }).FileAndForget("ResultsHistory/ExcelImport/Progress"));
                     });
                 }
-                catch (OperationCanceledException) { return; }
+                catch (OperationCanceledException) { }
                 catch (Exception ex) { error = ExcelImport.FirstLine((ex.InnerException ?? ex).Message); }
 
                 await ThreadHelper.JoinableTaskFactory.SwitchToMainThreadAsync();
                 if (ct.IsCancellationRequested || !IsLoaded) return;
-                if (error != null) { SetStatus("Could not read " + name + ": " + error); _dropText.Text = DropHint; return; }
+                _browse.IsEnabled = _folder.IsEnabled = !_busy;
+                if (error != null || source == null) { SetStatus("Could not read " + name + ": " + error); _dropText.Text = DropHint; return; }
 
-                _file = bytes;
+                _source = source;
+                var sheets = source.Sheets;
                 var used = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
                 foreach (var info in sheets)
                 {
                     string temp = ImportFile.DefaultTempName(info);
                     for (int n = 2; !used.Add(temp); n++) temp = ImportFile.DefaultTempName(info) + "_" + n;
-                    _sheets.Add(new SheetRow { Info = info, Include = info.Loadable, TempName = temp, Status = info.Loadable ? "Ready" : "Skipped: " + info.Problem });
+                    _sheets.Add(new SheetRow
+                    {
+                        Info = info, Include = info.Loadable, TempName = temp,
+                        Status = info.Loadable ? "Ready" + (info.Note != null ? " (" + info.Note + ")" : "") : "Skipped: " + info.Problem,
+                    });
                 }
                 if (_sheets.Count > 0) _sheetGrid.SelectedIndex = 0;
                 int ready = sheets.Count(s => s.Loadable);
                 _create.IsEnabled = ready > 0;
                 SetStatus(sheets.Count == 0 ? "No visible sheets in " + name + "."
-                    : (CsvImport.IsCsv(path) ? (ready > 0 ? $"{name}: {sheets[0].Rows:N0} rows, {sheets[0].Columns.Count} columns. Check the name, then Create temp tables." : $"{name} can't be loaded.") : $"{name}: {sheets.Count} sheet(s), {ready} can be loaded. Check the names, then Create temp tables."));
-                Log.Info($"file import: read a file with {sheets.Count} sheet(s), {ready} loadable");
+                    : source.IsCsv || source.IsParquet
+                        ? (ready > 0 ? $"{name}: {sheets[0].Rows:N0} rows, {sheets[0].Columns.Count} columns. Check the name, then Create temp tables." : $"{name} can't be loaded: {sheets[0].Problem}")
+                        : $"{name}: {sheets.Count} sheet(s), {ready} can be loaded. Check the names, then Create temp tables.");
+                Log.Info($"file import: read {(source.IsParquet ? "a Parquet selection" : "a file")} with {sheets.Count} sheet(s), {ready} loadable");
             }).FileAndForget("ResultsHistory/ExcelImport/Read");
         }
 
@@ -271,7 +305,7 @@ namespace ResultsHistory
 
         private void Create()
         {
-            if (_busy || _file == null) return;
+            if (_busy || _source == null) return;
             _sheetGrid.CommitEdit(DataGridEditingUnit.Row, true);
             var chosen = _sheets.Where(r => r.Include && r.Loadable).ToList();
             if (chosen.Count == 0) { SetStatus("Tick at least one sheet to load."); return; }
@@ -295,7 +329,7 @@ namespace ResultsHistory
             foreach (var r in _sheets) if (r.Include && r.Loadable) r.Status = "Waiting…";
             _cts = new CancellationTokenSource();
             var ct = _cts.Token;
-            var open = ImportFile.Opener(_file, _path);
+            var open = _source.Open;
             SetBusy(true);
             SetStatus("Checking the session…");
 
@@ -346,9 +380,11 @@ namespace ResultsHistory
         private void SetBusy(bool busy)
         {
             _busy = busy;
-            _create.IsEnabled = !busy && _file != null;
+            _create.IsEnabled = !busy && _source != null;
             _browse.IsEnabled = !busy;
+            _folder.IsEnabled = !busy;
             _replace.IsEnabled = !busy;
+            _measure.IsEnabled = !busy;
             _sheetGrid.IsReadOnly = busy;
             _sheetGrid.IsHitTestVisible = !busy;
             _close.Content = busy ? "Cancel" : "Close";

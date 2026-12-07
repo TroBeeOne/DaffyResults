@@ -40,8 +40,8 @@
         <CommandFlag>DynamicVisibility</CommandFlag>
         <CommandFlag>DefaultInvisible</CommandFlag>
         <Strings>
-          <ButtonText>Load Excel or CSV into Temp Tables…</ButtonText>
-          <ToolTipText>Load Excel or CSV into Temp Tables: each sheet (or CSV file) becomes a #temp table in this query window's session</ToolTipText>
+          <ButtonText>Load Excel, CSV or Parquet into Temp Tables…</ButtonText>
+          <ToolTipText>Load Excel, CSV or Parquet into Temp Tables: each sheet (or CSV file, or Parquet file or folder) becomes a #temp table in this query window's session</ToolTipText>
           <CanonicalName>.ResultsHistory.LoadExcel</CanonicalName>
           <LocCanonicalName>.ResultsHistory.LoadExcel</LocCanonicalName>
         </Strings>

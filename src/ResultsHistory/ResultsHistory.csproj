@@ -9,7 +9,7 @@
     <Authors>TroBeeOne</Authors>
     <Product>Results History for SSMS</Product>
     <Copyright>Copyright (c) 2026 TroBeeOne. MIT License.</Copyright>
-    <Version>0.3.1</Version>
+    <Version>0.4.0</Version>
     <VSSDKBuildToolsAutoSetup>true</VSSDKBuildToolsAutoSetup>
     <GeneratePkgDefFile>true</GeneratePkgDefFile>
     <DeployExtension>false</DeployExtension>
@@ -27,6 +27,22 @@
     <PackageReference Include="Sylvan.Data.Excel" Version="0.5.8" />
     <!-- CSV import (MIT, same author). Shipped in the VSIX like Sylvan.Data.Excel. -->
     <PackageReference Include="Sylvan.Data.Csv" Version="1.4.4" />
+    <!-- Parquet import (MIT). Parquet.Net 6.x is .NET 8+ only, so this is a 5.x release with a .NET Standard 2.0 build.
+         5.4.0, not 5.5.0: 5.5.0's .NET Standard build throws NotImplementedException for uncompressed and gzip pages
+         (its StreamExtensions.CopyToAsync(Stream, Memory) is not implemented there). 5.4.0 decompresses through
+         IronCompress, whose managed code handles Snappy, Gzip and Zstd; its native library (LZ4/Brotli/LZO) is not shipped. -->
+    <PackageReference Include="Parquet.Net" Version="5.4.0" />
+    <!-- IronCompress asks for Snappier 1.2.0, which has a known hang on malformed framed input (GHSA-pggp-6c3x-2xmx,
+         fixed in 1.3.1). Parquet uses the raw format, but ship the fixed release; BundledAssemblies maps the request. -->
+    <PackageReference Include="Snappier" Version="1.3.3" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Parquet.Net's framework dependencies are already shipped by SSMS 22 (SharedAssemblies / PrivateAssemblies),
+         at the same or newer versions, with binding redirects in SSMS.exe.config: never ship our own copies.
+         The VS SDK already suppresses the others (System.Memory, System.Text.Json, ...); these two it does not. -->
+    <SuppressFromVsix Include="Microsoft.Bcl.HashCode.dll" />
+    <SuppressFromVsix Include="System.Text.Encodings.Web.dll" />
   </ItemGroup>
 
   <ItemGroup>

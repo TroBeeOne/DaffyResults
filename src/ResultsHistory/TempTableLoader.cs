@@ -1,37 +1,89 @@
 using System;
 using System.Collections.Generic;
 using System.Data;
+using System.IO;
 using System.Linq;
 using System.Reflection;
 using System.Threading;
 
 namespace ResultsHistory
 {
-    /// <summary>Excel or CSV, chosen by file extension.</summary>
+    /// <summary>
+    /// What the import dialog can load, chosen by file extension: an Excel workbook or CSV file (read into memory),
+    /// or Parquet (one file, several files, or a folder of them, read from disk as one table).
+    /// </summary>
     internal static class ImportFile
     {
-        public const string DialogFilter = "Excel or CSV files (*.xlsx;*.xlsm;*.xlsb;*.xls;*.csv;*.tsv;*.txt)|*.xlsx;*.xlsm;*.xlsb;*.xls;*.csv;*.tsv;*.txt" +
-                                           "|Excel workbooks (*.xlsx;*.xlsm;*.xlsb;*.xls)|*.xlsx;*.xlsm;*.xlsb;*.xls|CSV / text files (*.csv;*.tsv;*.txt)|*.csv;*.tsv;*.txt";
+        public const string DialogFilter =
+            "Excel, CSV or Parquet files (*.xlsx;*.xlsm;*.xlsb;*.xls;*.csv;*.tsv;*.txt;*.parquet)|*.xlsx;*.xlsm;*.xlsb;*.xls;*.csv;*.tsv;*.txt;*.parquet;*.parq;*.pq" +
+            "|Excel workbooks (*.xlsx;*.xlsm;*.xlsb;*.xls)|*.xlsx;*.xlsm;*.xlsb;*.xls|CSV / text files (*.csv;*.tsv;*.txt)|*.csv;*.tsv;*.txt" +
+            "|Parquet files (*.parquet)|*.parquet;*.parq;*.pq";
 
         public static bool Supported(string path) =>
-            CsvImport.IsCsv(path) || ExcelImport.WorkbookType(path) != Sylvan.Data.Excel.ExcelWorkbookType.Unknown;
+            CsvImport.IsCsv(path) || ExcelImport.WorkbookType(path) != Sylvan.Data.Excel.ExcelWorkbookType.Unknown || ParquetImport.IsParquet(path);
 
-        /// <summary>First pass: one entry per sheet (Excel) or one for the file (CSV).</summary>
-        public static List<ExcelImport.SheetInfo> Survey(byte[] file, string path, CancellationToken ct) =>
-            CsvImport.IsCsv(path)
-                ? new List<ExcelImport.SheetInfo> { CsvImport.Survey(file, path, ct) }
-                : ExcelImport.Survey(file, ExcelImport.WorkbookType(path), ct);
-
-        /// <summary>Second pass for the loader.</summary>
-        public static Func<ExcelImport.SheetInfo, CancellationToken, ImportRows> Opener(byte[] file, string path)
+        /// <summary>
+        /// Null when the selection can be loaded: one Excel/CSV/Parquet file, several Parquet files, or one folder
+        /// (of Parquet files). Otherwise why not.
+        /// </summary>
+        public static string CheckSelection(IReadOnlyList<string> paths)
         {
-            if (CsvImport.IsCsv(path)) return (info, ct) => CsvImport.OpenRows(file, path, info, ct);
-            var type = ExcelImport.WorkbookType(path);
-            return (info, ct) =>
+            if (paths == null || paths.Count == 0) return "Nothing was chosen.";
+            if (paths.Count == 1) return Directory.Exists(paths[0]) || Supported(paths[0]) ? null : "That file type can't be loaded.";
+            if (paths.All(p => File.Exists(p) && ParquetImport.IsParquet(p))) return null;
+            return "Several files can be loaded together only when they are all Parquet files (one table split into parts). Load Excel and CSV files one at a time.";
+        }
+
+        public static bool IsParquetSelection(IReadOnlyList<string> paths) =>
+            paths.Count > 1 || Directory.Exists(paths[0]) || ParquetImport.IsParquet(paths[0]);
+
+        public sealed class Source
+        {
+            public List<ExcelImport.SheetInfo> Sheets;
+            public Func<ExcelImport.SheetInfo, CancellationToken, ImportRows> Open;   // second pass for the loader
+            public bool IsParquet, IsCsv;
+        }
+
+        /// <summary>First pass over the selection (see CheckSelection): one entry per sheet, CSV file or Parquet set.</summary>
+        public static Source Read(IReadOnlyList<string> paths, bool measureParquetText, CancellationToken ct, Action<string> progress = null)
+        {
+            if (CheckSelection(paths) is string bad) throw new InvalidDataException(bad);
+            if (IsParquetSelection(paths))
+                return new Source
+                {
+                    IsParquet = true,
+                    Sheets = new List<ExcelImport.SheetInfo> { ParquetImport.Survey(paths, measureParquetText, ct, progress) },
+                    Open = ParquetImport.OpenRows,
+                };
+
+            string path = paths[0];
+            byte[] file;
+            // Shared read: a workbook that is open in Excel still loads. Copied into memory once.
+            using (var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
             {
-                var excel = ExcelImport.Open(file, type);
-                try { return new ExcelImport.SheetReader(excel, info, ct); }
-                catch { excel.Dispose(); throw; }
+                if (fs.Length > Limits.ExcelImportMaxFileBytes)
+                    throw new InvalidDataException($"The file is {fs.Length / 1048576.0:N0} MB; the limit is {Limits.ExcelImportMaxFileBytes / 1048576} MB.");
+                var ms = new MemoryStream((int)fs.Length);
+                fs.CopyTo(ms);
+                file = ms.ToArray();
+            }
+            if (CsvImport.IsCsv(path))
+                return new Source
+                {
+                    IsCsv = true,
+                    Sheets = new List<ExcelImport.SheetInfo> { CsvImport.Survey(file, path, ct) },
+                    Open = (info, c) => CsvImport.OpenRows(file, path, info, c),
+                };
+            var type = ExcelImport.WorkbookType(path);
+            return new Source
+            {
+                Sheets = ExcelImport.Survey(file, type, ct),
+                Open = (info, c) =>
+                {
+                    var excel = ExcelImport.Open(file, type);
+                    try { return new ExcelImport.SheetReader(excel, info, c); }
+                    catch { excel.Dispose(); throw; }
+                },
             };
         }
 
@@ -76,7 +128,7 @@ namespace ResultsHistory
             return null;
         }
 
-        /// <param name="openRows">Opens the second pass over one sheet/file (Excel or CSV).</param>
+        /// <param name="openRows">Opens the second pass over one sheet/file (Excel, CSV or Parquet).</param>
         public static void Run(IDbConnection conn, Func<ExcelImport.SheetInfo, CancellationToken, ImportRows> openRows, IList<Job> jobs, bool replace, CancellationToken ct)
         {
             foreach (var j in jobs)

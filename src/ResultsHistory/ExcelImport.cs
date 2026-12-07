@@ -37,10 +37,16 @@ namespace ResultsHistory
             public int IntDigits { get; set; }          // Decimal: most digits before the point
             public int Scale { get; set; }              // Decimal: most digits after the point
             public string Letter => ExcelImport.Letter(Ordinal);
+            // Parquet: the file's schema decides the type, so the column carries it rather than a Kind.
+            public string SqlTypeOverride { get; set; }
+            public Type ClrType { get; set; }
+            public string Source { get; set; }          // what the file says about the column (Parquet type, partition folder)
+            public string SourceText => Source ?? Letter;
             public string SqlType
             {
                 get
                 {
+                    if (SqlTypeOverride != null) return SqlTypeOverride;
                     switch (Kind)
                     {
                         case Kind.Integer: return FitsInt ? "int" : "bigint";
@@ -66,6 +72,8 @@ namespace ResultsHistory
             public List<Column> Columns = new List<Column>();
             public long Rows;
             public string Problem;                      // null = loadable
+            public string Note;                         // shown with "Ready" (e.g. Parquet columns left out)
+            public object Tag;                          // Parquet: the files and column mapping for the second pass
             public bool Loadable => Problem == null;
         }
 
@@ -412,6 +420,7 @@ namespace ResultsHistory
         public override Type GetFieldType(int ordinal)
         {
             var c = Info.Columns[ordinal];
+            if (c.ClrType != null) return c.ClrType;
             switch (c.Kind)
             {
                 case ExcelImport.Kind.Integer: return c.FitsInt ? typeof(int) : typeof(long);
@@ -429,14 +438,21 @@ namespace ResultsHistory
         public override object this[string name] => GetValue(GetOrdinal(name));
         public override bool GetBoolean(int ordinal) => (bool)_values[ordinal];
         public override byte GetByte(int ordinal) => Convert.ToByte(_values[ordinal]);
-        public override long GetBytes(int ordinal, long dataOffset, byte[] buffer, int bufferOffset, int length) => throw new NotSupportedException();
+        public override long GetBytes(int ordinal, long dataOffset, byte[] buffer, int bufferOffset, int length)
+        {
+            if (!(_values[ordinal] is byte[] bytes)) throw new InvalidCastException("Not a binary value.");
+            if (buffer == null) return bytes.Length;
+            int n = (int)Math.Max(0, Math.Min(length, bytes.Length - dataOffset));
+            if (n > 0) Array.Copy(bytes, dataOffset, buffer, bufferOffset, n);
+            return n;
+        }
         public override char GetChar(int ordinal) => Convert.ToChar(_values[ordinal]);
         public override long GetChars(int ordinal, long dataOffset, char[] buffer, int bufferOffset, int length) => throw new NotSupportedException();
         public override DateTime GetDateTime(int ordinal) => (DateTime)_values[ordinal];
         public override decimal GetDecimal(int ordinal) => Convert.ToDecimal(_values[ordinal]);
         public override double GetDouble(int ordinal) => Convert.ToDouble(_values[ordinal]);
         public override float GetFloat(int ordinal) => Convert.ToSingle(_values[ordinal]);
-        public override Guid GetGuid(int ordinal) => throw new NotSupportedException();
+        public override Guid GetGuid(int ordinal) => (Guid)_values[ordinal];
         public override short GetInt16(int ordinal) => Convert.ToInt16(_values[ordinal]);
         public override int GetInt32(int ordinal) => Convert.ToInt32(_values[ordinal]);
         public override long GetInt64(int ordinal) => Convert.ToInt64(_values[ordinal]);

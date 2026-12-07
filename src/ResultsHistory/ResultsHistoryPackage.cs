@@ -58,6 +58,7 @@ namespace ResultsHistory
                 await JoinableTaskFactory.SwitchToMainThreadAsync(ct);
                 Instance = this;
                 Log.Initialize((IVsOutputWindow)await GetServiceAsync(typeof(SVsOutputWindow)));
+                BundledAssemblies.Register();
                 _testHooks = Environment.GetEnvironmentVariable("RESULTSHISTORY_TESTHOOKS") == "1";
 
                 Store = new HistoryStore();
@@ -94,7 +95,7 @@ namespace ResultsHistory
                     Log.Info($"test: search '{spec}' -> {control?.Search.TestRun(spec) ?? "no window"}");
                 }, TestStatus);
 
-                // Test only: the import dialog's code path without the dialog. Argument: "path[|replace]".
+                // Test only: the import dialog's code path without the dialog. Argument: "path[;path...][|replace][|nomeasure][|surveyonly]".
                 Add(mcs, 0x0207, (s, e) => Log.Info("test: import excel -> " + TestImportExcel((e as OleMenuCmdEventArgs)?.InValue as string)), TestStatus);
 
                 _monSel = (IVsMonitorSelection)await GetServiceAsync(typeof(SVsShellMonitorSelection));
@@ -357,25 +358,32 @@ namespace ResultsHistory
             });
         }
 
-        /// <summary>Test hook: survey a workbook, use the default temp names, load every loadable sheet (synchronously).</summary>
+        /// <summary>
+        /// Test hook: survey a file (or Parquet files separated by ';', or a folder), use the default temp names, load
+        /// every loadable sheet (synchronously). Options after '|': replace, nomeasure, surveyonly.
+        /// </summary>
         private string TestImportExcel(string arg)
         {
             var parts = (arg ?? "").Split('|');
-            string path = parts[0].Trim().Trim('"');
+            var paths = parts[0].Split(';').Select(p => p.Trim().Trim('"')).Where(p => p.Length > 0).ToArray();
             bool replace = parts.Skip(1).Any(p => p.Trim() == "replace");
+            bool measure = !parts.Skip(1).Any(p => p.Trim() == "nomeasure");
+            bool surveyOnly = parts.Skip(1).Any(p => p.Trim() == "surveyonly");
             var conn = SsmsInternals.GetWindowConnection(_currentEditor?.Target, out var why);
             if (conn == null) return "no connection: " + why;
-            var bytes = System.IO.File.ReadAllBytes(path);
-            var sheets = ImportFile.Survey(bytes, path, CancellationToken.None);
+            var sw = System.Diagnostics.Stopwatch.StartNew();
+            var source = ImportFile.Read(paths, measure, CancellationToken.None);
+            var sheets = source.Sheets;
             var sb = new StringBuilder();
             foreach (var s in sheets)
                 sb.Append($"\n  sheet '{s.Sheet}' -> {ImportFile.DefaultTempName(s)}: header row {s.HeaderRow}, {s.Rows:N0} rows, " +
-                          (s.Loadable ? string.Join(", ", s.Columns.Select(c => $"{c.Letter}:{c.Name} {c.SqlType}")) : "SKIPPED " + s.Problem));
+                          (s.Loadable ? string.Join(", ", s.Columns.Select(c => $"{c.SourceText}:{c.Name} {c.SqlType}")) + (s.Note != null ? " NOTE " + s.Note : "") : "SKIPPED " + s.Problem));
+            if (surveyOnly) return $"surveyed in {sw.ElapsedMilliseconds} ms" + sb;
             var jobs = sheets.Where(s => s.Loadable).Select(s => new TempTableLoader.Job { Info = s, TempName = ImportFile.DefaultTempName(s) }).ToList();
             var problem = TempTableLoader.Preflight(conn, jobs, replace);
             if (problem != null) return "preflight: " + problem + sb;
-            var sw = System.Diagnostics.Stopwatch.StartNew();
-            TempTableLoader.Run(conn, ImportFile.Opener(bytes, path), jobs, replace, CancellationToken.None);
+            sw.Restart();
+            TempTableLoader.Run(conn, source.Open, jobs, replace, CancellationToken.None);
             foreach (var j in jobs) sb.Append($"\n  {j.TempName}: {j.Result}");
             return $"done in {sw.ElapsedMilliseconds} ms" + sb;
         }
