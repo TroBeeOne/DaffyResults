@@ -9,7 +9,7 @@
     <Authors>TroBeeOne</Authors>
     <Product>Results History for SSMS</Product>
     <Copyright>Copyright (c) 2026 TroBeeOne. MIT License.</Copyright>
-    <Version>0.3.0</Version>
+    <Version>0.3.1</Version>
     <VSSDKBuildToolsAutoSetup>true</VSSDKBuildToolsAutoSetup>
     <GeneratePkgDefFile>true</GeneratePkgDefFile>
     <DeployExtension>false</DeployExtension>
@@ -47,6 +47,10 @@
     <Content Include="..\..\LICENSE" Link="LICENSE.txt">
       <IncludeInVSIX>true</IncludeInVSIX>
       <TargetPath>LICENSE.txt</TargetPath>
+    </Content>
+    <!-- Icon shown by the VSIX Installer, the SSMS Extensions dialog and extension galleries. -->
+    <Content Include="icon.png">
+      <IncludeInVSIX>true</IncludeInVSIX>
     </Content>
   </ItemGroup>
 

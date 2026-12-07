@@ -1,4 +1,4 @@
-# Results History for SSMS 22 (proof of concept)
+# DaffyResults: Results History for SSMS 22
 
 This extension keeps a read-only copy of each query's result sets in a dockable **Results History** window. Each result set gets its own tab with a close button (✕). Tabs belong to the query window they came from. They disappear when you close the tab or that query window. Nothing is written to disk unless you export to Excel.
 

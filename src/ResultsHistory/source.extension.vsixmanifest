@@ -1,10 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
 <PackageManifest Version="2.0.0" xmlns="http://schemas.microsoft.com/developer/vsx-schema/2011" xmlns:d="http://schemas.microsoft.com/developer/vsx-schema-design/2011">
   <Metadata>
-    <Identity Id="ResultsHistory.SSMS.4b6f2a90-3d1e-4c7b-a5f8-1e2d3c4b5a69" Version="0.3.0" Language="en-US" Publisher="TroBeeOne" />
-    <DisplayName>Results History (proof of concept)</DisplayName>
-    <Description>Keeps read-only copies of query result sets in a dockable Results History window, one tab per result set, per query window. Kept in memory only; search, full-value viewer, HTML copy and Excel export.</Description>
+    <Identity Id="ResultsHistory.SSMS.4b6f2a90-3d1e-4c7b-a5f8-1e2d3c4b5a69" Version="0.3.1" Language="en-US" Publisher="TroBeeOne" />
+    <DisplayName>DaffyResults - Results History for SSMS</DisplayName>
+    <Description>Keeps a per-query-window history of result sets in a dockable Results History window, in memory only. Search, full-value viewer, copy as text or HTML, Excel export, and loading Excel or CSV files into #temp tables in the query window's session.</Description>
+    <MoreInfo>https://github.com/TroBeeOne/DaffyResults</MoreInfo>
     <License>LICENSE.txt</License>
+    <ReleaseNotes>https://github.com/TroBeeOne/DaffyResults/releases</ReleaseNotes>
+    <Icon>icon.png</Icon>
+    <PreviewImage>icon.png</PreviewImage>
+    <Tags>SSMS, SQL Server, results, history, grid, Excel, CSV, export, temp table</Tags>
   </Metadata>
   <Installation>
     <InstallationTarget Id="Microsoft.VisualStudio.Ssms" Version="[22.0,)">
