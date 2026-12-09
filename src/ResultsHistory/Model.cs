@@ -29,6 +29,16 @@ namespace ResultsHistory
         }
     }
 
+    /// <summary>The execution plan SSMS showed for one run (shared by all of that run's tabs). In memory only.</summary>
+    internal sealed class RunPlan
+    {
+        public string Xml { get; }
+        public bool Actual { get; }
+        public RunPlan(string xml) { Xml = xml; Actual = xml.IndexOf("<RunTimeInformation", StringComparison.Ordinal) >= 0; }
+        public long Bytes => (long)Xml.Length * 2;
+        public string Kind => Actual ? "actual" : "estimated";
+    }
+
     /// <summary>One captured result set. Read-only snapshot held in memory only. Mutated only on the UI thread.</summary>
     internal sealed class HistoryTab
     {
@@ -58,6 +68,18 @@ namespace ResultsHistory
         public long EstimatedBytes { get; private set; }
         public int Version { get; private set; }
 
+        /// <summary>This run's execution plan, or null when the run had none.</summary>
+        public RunPlan Plan { get; private set; }
+        /// <summary>A run that produced a plan but no result sets (Display Estimated Plan, or UPDATE with the actual plan).</summary>
+        public bool IsPlanOnly => Columns.Length == 0;
+
+        /// <summary>Attach the run's plan. Its memory is counted once per run (on the tab that is told to count it).</summary>
+        public void AttachPlan(RunPlan plan, bool countMemory)
+        {
+            Plan = plan;
+            if (plan != null && countMemory) EstimatedBytes += plan.Bytes;
+        }
+
         /// <summary>Background copy still running for this tab (null when none). UI thread only.</summary>
         internal PendingCopy Pending { get; set; }
 
@@ -80,11 +102,12 @@ namespace ResultsHistory
 
         public bool Truncated => TotalRows > Limits.MaxRowsPerResultSet || MemoryLimited;
 
-        public string Label => $"Result {Number}";
+        public string Label => IsPlanOnly ? $"Plan {Number}" : $"Result {Number}";
 
         /// <summary>Shown above the grid: which run, when, how many rows, and the start of the query.</summary>
-        public string Details =>
-            $"Run {Run} · result {ResultNumber} of {ResultsInRun} · {RunTime:HH:mm:ss} · {Note} · {QueryHint}";
+        public string Details => IsPlanOnly
+            ? $"Run {Run} · {RunTime:HH:mm:ss} · {Plan?.Kind ?? ""} execution plan, no result sets · {QueryHint}"
+            : $"Run {Run} · result {ResultNumber} of {ResultsInRun} · {RunTime:HH:mm:ss} · {Note} · {QueryHint}";
 
         /// <summary>
         /// Header line plus rows. Tab and pipe are joined as-is (like SSMS's "Copy with Headers");
@@ -144,7 +167,7 @@ namespace ResultsHistory
         }
 
         /// <summary>The executed text; marked when the run produced several result sets.</summary>
-        public string QueryForClipboard => (ResultsInRun > 1 ? "--Batch SQL Run--\r\n" : "") + (QueryText ?? "");
+        public string QueryForClipboard => (ResultsInRun > 1 && !IsPlanOnly ? "--Batch SQL Run--\r\n" : "") + (QueryText ?? "");
 
         public void AddRows(IEnumerable<string[]> rows)
         {

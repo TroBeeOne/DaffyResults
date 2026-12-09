@@ -20,6 +20,7 @@ namespace ResultsHistory
     [ProvideMenuResource("Menus.ctmenu", 8)]
     [ProvideAutoLoad(VSConstants.UICONTEXT.ShellInitialized_string, PackageAutoLoadFlags.BackgroundLoad)]
     [ProvideToolWindow(typeof(HistoryToolWindow), Style = VsDockStyle.Tabbed, Window = "34E76E81-EE4A-11D0-AE2E-00A0C90FFFC3", Transient = true)]
+    [ProvideToolWindow(typeof(PlanViewerToolWindow), Style = VsDockStyle.Float, Width = 1400, Height = 900, Transient = true)]
     [ProvideOptionPage(typeof(OptionsPage), "Results History", "General", 0, 0, true)]
     [ProvideBindingPath]   // so Sylvan.Data.Excel.dll is found in the extension's folder
     public sealed class ResultsHistoryPackage : AsyncPackage, IVsSelectionEvents, IVsRunningDocTableEvents
@@ -97,6 +98,8 @@ namespace ResultsHistory
 
                 // Test only: the import dialog's code path without the dialog. Argument: "path[;path...][|replace][|nomeasure][|surveyonly]".
                 Add(mcs, 0x0207, (s, e) => Log.Info("test: import excel -> " + TestImportExcel((e as OleMenuCmdEventArgs)?.InValue as string)), TestStatus);
+                // Test only: the Plan Viewer. Argument: "[tab=N][|png=path][|dock|float|close|tabs]" (see TestShowPlan).
+                Add(mcs, 0x0209, (s, e) => TestShowPlan((e as OleMenuCmdEventArgs)?.InValue as string), TestStatus);
 
                 _monSel = (IVsMonitorSelection)await GetServiceAsync(typeof(SVsShellMonitorSelection));
                 _monSel.AdviseSelectionEvents(this, out _selCookie);
@@ -123,7 +126,7 @@ namespace ResultsHistory
         {
             var cmd = new OleMenuCommand((s, e) => Guard("command " + id, () => exec(s, e)), new CommandID(CmdSet, id));
             if (status != null) cmd.BeforeQueryStatus += (s, e) => Guard("status " + id, () => status(s, e));
-            if (id == 0x0104 || id == 0x0205 || id == 0x0207) cmd.ParametersDescription = "$";   // commands that take an argument
+            if (id == 0x0104 || id == 0x0205 || id == 0x0207 || id == 0x0209) cmd.ParametersDescription = "$";   // commands that take an argument
             mcs.AddCommand(cmd);
         }
 
@@ -132,6 +135,106 @@ namespace ResultsHistory
             try { a(); } catch (Exception ex) { Log.Error(where, ex); }
         }
 
+        internal bool TestHooks => _testHooks;
+
+        /// <summary>Open a history tab's execution plan in the Plan Viewer (floating, large the first time).</summary>
+        internal void OpenPlan(HistoryTab t) => JoinableTaskFactory.RunAsync(() => OpenPlanAsync(t)).FileAndForget("ResultsHistory/OpenPlan");
+
+        private async System.Threading.Tasks.Task<PlanViewerToolWindow> OpenPlanAsync(HistoryTab t)
+        {
+            if (t?.Plan == null) return null;
+            var pane = (PlanViewerToolWindow)await FindToolWindowAsync(typeof(PlanViewerToolWindow), 0, create: true, cancellationToken: DisposalToken);
+            await JoinableTaskFactory.SwitchToMainThreadAsync();
+            ErrorHandler.ThrowOnFailure(((IVsWindowFrame)pane.Frame).Show());
+            pane.SizeLargeOnce();
+            var where = string.IsNullOrEmpty(t.Owner.Caption) ? "" : " · " + t.Owner.Caption.TrimEnd('*', ' ');
+            await pane.ShowPlanAsync(t.Plan.Xml, $"Run {t.Run} ({t.RunTime:HH:mm:ss}){where}", t.IsPlanOnly ? 0 : t.ResultNumber, t.ResultsInRun);
+            return pane;
+        }
+
+        /// <summary>
+        /// Test only. Tokens separated by "|":
+        ///   tabs      log the current window's tabs and whether each has a plan
+        ///   tab=N     open the plan of the tab labelled N (default: the newest tab with a plan)
+        ///   png=path  after loading, save what the page shows as a PNG
+        ///   dock / float   dock the viewer into the document well, or float it again
+        ///   close     close the viewer
+        /// Logs the page's reply ({"loaded":...} or {"error":...}), the frame mode and the window size; never plan text.
+        /// </summary>
+        private void TestShowPlan(string arg)
+        {
+            var tokens = (arg ?? "").Split('|').Select(x => x.Trim().Trim('"')).Where(x => x.Length > 0).ToList();
+            string Val(string k) => tokens.Where(x => x.StartsWith(k + "=", StringComparison.OrdinalIgnoreCase)).Select(x => x.Substring(k.Length + 1)).FirstOrDefault();
+            bool Has(string k) => tokens.Any(x => string.Equals(x, k, StringComparison.OrdinalIgnoreCase));
+            var w = CurrentWindow;
+            if (Has("tabs"))
+            {
+                Log.Info("test: plan tabs -> " + string.Join("; ", (w?.Tabs ?? new List<HistoryTab>()).Select(x => $"{x.Label} run {x.Run} {(x.Plan == null ? "no plan" : x.Plan.Kind + " plan " + x.Plan.Xml.Length.ToString("N0") + " chars")}")));
+                return;
+            }
+            if (Val("historyshot") is string shot)
+            {
+                // Render the Results History window (selected tab) to a PNG: the session running the tests cannot take screenshots.
+                var hw = FindToolWindow(typeof(HistoryToolWindow), 0, false)?.Content as HistoryControl;
+                if (hw == null) { Log.Info("test: history shot -> no window"); return; }
+                if (Val("select") is string sel) hw.TestSelect(sel);
+                hw.UpdateLayout();
+                double wd = Math.Max(1, hw.ActualWidth), ht = Math.Max(1, hw.ActualHeight);
+                var bmp = new System.Windows.Media.Imaging.RenderTargetBitmap((int)wd, (int)ht, 96, 96, System.Windows.Media.PixelFormats.Pbgra32);
+                var dv = new System.Windows.Media.DrawingVisual();
+                using (var dc = dv.RenderOpen()) { dc.DrawRectangle(new System.Windows.Media.VisualBrush(hw), null, new System.Windows.Rect(0, 0, wd, ht)); }
+                bmp.Render(dv);
+                var enc = new System.Windows.Media.Imaging.PngBitmapEncoder(); enc.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(bmp));
+                using (var fs = System.IO.File.Create(shot)) enc.Save(fs);
+                Log.Info($"test: history shot -> {wd:N0}x{ht:N0} saved");
+                return;
+            }
+            if (Has("close") || Has("dock") || Has("float"))
+            {
+                var p = FindToolWindow(typeof(PlanViewerToolWindow), 0, false);
+                if (!(p?.Frame is IVsWindowFrame fr)) { Log.Info("test: show plan -> no viewer window"); return; }
+                if (Has("close")) { Log.Info("test: show plan -> close hr=" + fr.CloseFrame((uint)__FRAMECLOSE.FRAMECLOSE_NoSave)); return; }
+                var g = Guid.Empty;
+                var hr = fr.SetFramePos(Has("dock") ? VSSETFRAMEPOS.SFP_fTab : VSSETFRAMEPOS.SFP_fFloat, ref g, 0, 0, 0, 0);
+                Log.Info($"test: show plan -> {(Has("dock") ? "dock" : "float")} hr={hr} {DescribeViewer(p)}");
+                return;
+            }
+            var n = Val("tab");
+            var tab = n != null ? w?.Tabs.FirstOrDefault(x => x.Number.ToString() == n) : w?.Tabs.LastOrDefault(x => x.Plan != null);
+            if (tab?.Plan == null) { Log.Info("test: show plan -> no tab with a plan"); return; }
+            var png = Val("png");
+            JoinableTaskFactory.RunAsync(async () =>
+            {
+                try
+                {
+                    var sw = System.Diagnostics.Stopwatch.StartNew();
+                    var loaded = new System.Threading.Tasks.TaskCompletionSource<string>();
+                    Action<string> onLoaded = j => loaded.TrySetResult(j);
+                    PlanViewerToolWindow.Loaded += onLoaded;
+                    PlanViewerToolWindow pane;
+                    try
+                    {
+                        pane = await OpenPlanAsync(tab);
+                        var done = await System.Threading.Tasks.Task.WhenAny(loaded.Task, System.Threading.Tasks.Task.Delay(20000));
+                        await JoinableTaskFactory.SwitchToMainThreadAsync();
+                        Log.Info($"test: show plan {tab.Label} -> {(done == loaded.Task ? "page reported " + loaded.Task.Result : "no reply from the page in 20 s")} after {sw.ElapsedMilliseconds} ms; {DescribeViewer(pane)}");
+                    }
+                    finally { PlanViewerToolWindow.Loaded -= onLoaded; }
+                    if (!string.IsNullOrEmpty(png)) { await System.Threading.Tasks.Task.Delay(800); await JoinableTaskFactory.SwitchToMainThreadAsync(); await pane.CaptureAsync(png); Log.Info("test: show plan -> snapshot saved"); }
+                }
+                catch (Exception ex) { Log.Error("TestShowPlan", ex); }
+            });
+        }
+
+        private static string DescribeViewer(ToolWindowPane p)
+        {
+            ThreadHelper.ThrowIfNotOnUIThread();
+            var fr = (IVsWindowFrame)p.Frame;
+            fr.GetProperty((int)__VSFPROPID.VSFPROPID_FrameMode, out var mode);
+            var win = System.Windows.Window.GetWindow((System.Windows.DependencyObject)p.Content);
+            var main = System.Windows.Application.Current?.MainWindow;
+            return $"mode={(VSFRAMEMODE)(int)mode}, window={(win == null ? "none" : ReferenceEquals(win, main) ? "SSMS main" : $"{win.ActualWidth:N0}x{win.ActualHeight:N0}")}, SSMS={main?.ActualWidth:N0}x{main?.ActualHeight:N0}";
+        }
         private void TestStatus(object s, EventArgs e) { var c = (OleMenuCommand)s; c.Enabled = c.Supported = _testHooks; }
 
         // ------------------------------------------------------------------ active query window

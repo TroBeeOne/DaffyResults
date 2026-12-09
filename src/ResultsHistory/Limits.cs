@@ -54,6 +54,9 @@ namespace ResultsHistory
         /// <summary>Characters of query text shown in a tab label.</summary>
         public const int QueryHintChars = 80;
 
+        /// <summary>Largest execution plan kept with a run (UTF-16 bytes). Bigger plans are skipped with a note; SSMS still shows them.</summary>
+        public const long MaxPlanBytes = 64L * 1024 * 1024;
+
         /// <summary>Approximate bytes of overhead per stored cell (string object header + array slot).</summary>
         public const int PerCellOverheadBytes = 32;
     }

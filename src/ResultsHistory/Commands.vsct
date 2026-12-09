@@ -147,6 +147,16 @@
           <LocCanonicalName>.ResultsHistory.TestImportExcel</LocCanonicalName>
         </Strings>
       </Button>
+      <Button guid="guidResultsHistoryCmdSet" id="cmdTestShowPlan" priority="0x010A" type="Button">
+        <Parent guid="guidResultsHistoryCmdSet" id="grpTools" />
+        <CommandFlag>CommandWellOnly</CommandFlag>
+        <CommandFlag>AllowParams</CommandFlag>
+        <Strings>
+          <ButtonText>Results History Test: Show Plan</ButtonText>
+          <CanonicalName>.ResultsHistory.TestShowPlan</CanonicalName>
+          <LocCanonicalName>.ResultsHistory.TestShowPlan</LocCanonicalName>
+        </Strings>
+      </Button>
     </Buttons>
   </Commands>
 
@@ -166,6 +176,7 @@
       <IDSymbol name="cmdTestExport" value="0x0204" />
       <IDSymbol name="cmdTestSearch" value="0x0205" />
       <IDSymbol name="cmdTestImportExcel" value="0x0207" />
+      <IDSymbol name="cmdTestShowPlan" value="0x0209" />
       <IDSymbol name="cmdImportExcel" value="0x0104" />
     </GuidSymbol>
     <!-- From SSMS 22 SQLEditors.dll Menus.ctmenu: the "Results To" group. -->

@@ -153,19 +153,51 @@ namespace ResultsHistory
             }
         }
 
+        /// <summary>
+        /// The plan SSMS shows for this run, or null. SSMS fills its Execution Plan tab before ScriptExecutionCompleted
+        /// and removes it when a run has no plan, so this is always the plan of the run that just finished.
+        /// </summary>
+        private RunPlan TakePlan(WindowHistory w)
+        {
+            string xml;
+            try { xml = PlanSource.TryGetPlanXml(w.Editor, out _); }
+            catch (Exception ex) { Log.Error("reading the execution plan", ex); return null; }
+            if (xml == null) return null;
+            if ((long)xml.Length * 2 > Limits.MaxPlanBytes)
+            {
+                Log.Info($"window {w.Id}: execution plan of {xml.Length:N0} characters is over the limit; not kept");
+                return null;
+            }
+            return new RunPlan(xml);
+        }
+
+        /// <summary>A run with a plan but nothing for the grid (estimated plan, UPDATE with the actual plan, Results to Text).</summary>
+        private void AddPlanOnlyTab(WindowHistory w, object sqlExec, RunPlan plan)
+        {
+            var run = ++w.RunCounter;
+            var tab = new HistoryTab(w, ++w.TabCounter, SafeText(sqlExec), run, 1, 0, DateTime.Now, new string[0], new string[0], 0);
+            tab.AttachPlan(plan, countMemory: true);
+            _store.AddTab(tab);
+            _pkg.ShowToolWindow(activate: false);
+            Log.Info($"window {w.Id}: run {run} kept its {plan.Kind} execution plan (no result sets)");
+        }
+
         private void Capture(WindowHistory w, object sqlExec, EventArgs e)
         {
+            var plan = TakePlan(w);
             var mode = _internals.GetExecutionMode(w.ResultsControl);
             if (mode != "ResultsToGrid")
             {
-                w.Status = $"The last run used {mode}. Results History only captures Results to Grid.";
+                w.Status = $"The last run used {mode}. Results History only captures Results to Grid" + (plan != null ? "; its execution plan was kept." : ".");
+                if (plan != null) AddPlanOnlyTab(w, sqlExec, plan);
                 _store.Raise(w);
                 return;
             }
             var containers = _internals.GetContainers(w.ResultsControl);
             if (containers == null || containers.Count == 0)
             {
-                w.Status = $"The last run ({_internals.GetExecutionResult(e)}) returned no result sets.";
+                if (plan != null) { w.Status = null; AddPlanOnlyTab(w, sqlExec, plan); }
+                else w.Status = $"The last run ({_internals.GetExecutionResult(e)}) returned no result sets.";
                 _store.Raise(w);
                 return;
             }
@@ -184,6 +216,7 @@ namespace ResultsHistory
                 var total = _internals.GetTotalRows(rs);
                 var dc = Math.Min(cols.Length, _internals.GetDataColumnCount(rs));
                 var tab = new HistoryTab(w, ++w.TabCounter, queryText, run, i + 1, n, now, cols, _internals.GetColumnTypes(rs, cols.Length), total);
+                tab.AttachPlan(plan, countMemory: i == 0);
                 long want = Math.Min(total, Limits.MaxRowsPerResultSet);
 
                 if (want > 0)
@@ -214,7 +247,7 @@ namespace ResultsHistory
             // History is on for this window, so bring the Results History window back if the user closed it
             // (shown without taking focus from the query window).
             _pkg.ShowToolWindow(activate: false);
-            Log.Info($"window {w.Id}: run {run} captured {n} result set(s), {sw.ElapsedMilliseconds}ms on UI thread, {_pending.Count} background copy(ies)");
+            Log.Info($"window {w.Id}: run {run} captured {n} result set(s){(plan != null ? " and its " + plan.Kind + " plan" : "")}, {sw.ElapsedMilliseconds}ms on UI thread, {_pending.Count} background copy(ies)");
             _store.Raise(w);
         }
 

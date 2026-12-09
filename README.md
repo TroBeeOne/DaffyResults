@@ -1,6 +1,6 @@
 # DaffyResults: Results History for SSMS 22
 
-This extension keeps a read-only copy of each query's result sets in a dockable **Results History** window. Each result set gets its own tab with a close button (✕). Tabs belong to the query window they came from. They disappear when you close the tab or that query window. Nothing is written to disk unless you export to Excel.
+This extension keeps a read-only copy of each query's result sets in a dockable **Results History** window. Each result set gets its own tab with a close button (✕). Tabs belong to the query window they came from. They disappear when you close the tab or that query window. Nothing is written to disk unless you export to Excel. (The Plan Viewer keeps WebView2's own browser settings in `%LOCALAPPDATA%\DaffyResults\WebView2`; no plans or results go there.)
 
 SSMS does not officially support third-party extensions, and this extension reads non-public SSMS internals. All of those internals are named in `src\ResultsHistory\SsmsInternals.cs`. An SSMS update can stop it working; if SSMS internals it needs are missing, it turns itself off and SSMS keeps working.
 
@@ -46,6 +46,7 @@ The rest of this README is for building from source and for details.
 ## Requirements
 
 - SSMS 22 (tested with 22.12.1, built on the Visual Studio 2026 shell), x64.
+- Plan Viewer only: the Microsoft Edge WebView2 Runtime, which Windows 11 and current Windows 10 include.
 - To build: Visual Studio 2026 with the "Visual Studio extension development" workload, plus the .NET SDK (installed with it).
 
 ## Build
@@ -123,6 +124,16 @@ SSMS 22 has **no** `/safemode` switch. It rejects it as an unknown switch.
         - **Delta Lake and Iceberg folders are refused.** Their folders also hold Parquet files that are no longer part of the table, so loading the files would give wrong rows. Export them to plain Parquet first.
         - Parquet is read from disk as it loads, about one row group at a time, so there is no file size limit. The tables live in `tempdb`, so mind its size for very large loads.
 
+11. **Execution plans.** Turn on **Include Actual Execution Plan** (Ctrl+M) or use **Display Estimated Execution Plan** (Ctrl+L) as usual. Results History keeps each run's plan with that run's tabs, so an older tab still opens its own plan after SSMS has moved on to newer runs.
+    - Tabs whose run had a plan show an **Execution Plan** button at the right of the line above the grid (also **Open Execution Plan** on the tab's right-click menu). Runs without a plan have no button.
+    - A run that produced a plan but no result sets (an estimated plan, an `UPDATE` with the actual plan on, or a *Results to Text* run) gets a **Plan N** tab with an **Open Execution Plan** button and the query that ran.
+    - The **Plan Viewer** opens as a large floating window (80% of the SSMS window the first time in a session). Drag it to another monitor, or dock it with **Window → Dock as Tabbed Document**. One viewer is reused for every plan you open.
+    - It reads like a flow: tables at the top, rows flowing down to the result, with steps named in plain words ("Scan #orders", "Inner join", "Sort, keep top N"). The left panel ranks **where the time goes** (or the estimated cost, for estimated plans) and lists **things to look at**: large scans, key lookups, spills to tempdb, row estimates that are far off, implicit conversions in predicates, missing join predicates or statistics, memory grants, and missing-index suggestions (with a copyable script). Click a step to highlight where its rows come from and where they go; **Slowest path** (H) highlights the chain of steps holding most of the time. Find, filters, zoom (wheel), pan (drag), a minimap and **Fit** (F) help with large plans.
+    - Time per step in actual plans is approximate: SQL Server reports each step's time including its inputs, and the viewer subtracts them.
+    - When a run returned several result sets, the viewer opens on the query that produced the tab you clicked when it can tell (the batch's `SELECT`s line up with its result sets); otherwise on the busiest query. All of the batch's queries are in the picker.
+    - The viewer uses the Microsoft Edge WebView2 runtime that SSMS already uses (built into Windows 11 and current Windows 10). It starts when you open a plan, uses about 110 MB while open, and stops completely when you close the viewer. The page comes from the extension's own folder and cannot load anything from the network. Plans stay in memory: WebView2 runs in private mode, and its settings folder (`%LOCALAPPDATA%\DaffyResults\WebView2`, a few MB) holds browser settings only, never plans or results.
+    - Plans count toward the history memory limit (one copy per run) and go away with their tabs.
+
 Results History only has what SSMS kept: SSMS cuts non-XML values at 65,535 characters and XML at 2 MB by default (**Tools → Options → Query Results → SQL Server → Results to Grid → Maximum characters retrieved**).
 
 **Closing the Results History window (its ✕) clears all captured history from memory, for every query window.** History stays on for each query window, so the next captured run reopens the window starting again at Result 1, without taking focus from your query window. To stop that, turn history off for the query window.
@@ -155,12 +166,13 @@ All limits live in `src\ResultsHistory\Limits.cs`:
 | Memory per result set | about 128 MB (estimated). Copying stops there and the tab says "TRUNCATED … (memory limit 128 MB per result)". |
 | Characters shown per value | 250 (compact view; the full value is kept) |
 | UI-thread copy budget per run | 100 ms. The rest is copied in the background. |
+| Execution plan kept per run | up to about 64 MB (estimated); larger plans are not kept, SSMS still shows them |
 
 ## Diagnostics
 
 Diagnostics go to **View → Output → "Results History"**: lifecycle events and errors only. Result data and connection strings are never logged.
 
-Test hooks (`ResultsHistory.TestFailCaptures`, `TestSlowCopy`, `TestDumpState`, `TestCloseFirstTab`, `TestExport`, `TestSearch`, `TestImportExcel`) only work when SSMS is started with the environment variable `RESULTSHISTORY_TESTHOOKS=1`. `tools\SpikeDriver.ps1` drives SSMS through DTE for the acceptance tests.
+Test hooks (`ResultsHistory.TestFailCaptures`, `TestSlowCopy`, `TestDumpState`, `TestCloseFirstTab`, `TestExport`, `TestSearch`, `TestImportExcel`, `TestShowPlan`) only work when SSMS is started with the environment variable `RESULTSHISTORY_TESTHOOKS=1`. `tools\SpikeDriver.ps1` drives SSMS through DTE for the acceptance tests.
 
 ## License
 

@@ -87,6 +87,12 @@ namespace ResultsHistory
         private readonly SearchBar _search;
         internal SearchBar Search => _search;
 
+        /// <summary>Test only: select the tab with this label ("Result 3", "Plan 5").</summary>
+        internal void TestSelect(string label)
+        {
+            foreach (var o in _tabs.Items) if (o is TabItem ti && ti.Tag is HistoryTab t && string.Equals(t.Label, label, StringComparison.OrdinalIgnoreCase)) { _tabs.SelectedItem = ti; break; }
+        }
+
         private (HistoryTab, DataGrid) CurrentTabAndGrid()
         {
             if (!(_tabs.SelectedItem is TabItem item) || !(item.Tag is HistoryTab tab)) return (null, null);
@@ -202,7 +208,19 @@ namespace ResultsHistory
         {
             var menu = new ContextMenu();
             menu.SetResourceReference(StyleProperty, VsResourceKeys.ContextMenuStyleKey);
+            if (t.Plan != null)
+            {
+                menu.Items.Add(Item("Open Execution Plan", () => ResultsHistoryPackage.Instance?.OpenPlan(t)));
+                menu.Items.Add(new Separator());
+            }
             menu.Items.Add(Item("Copy Query Used", () => CopyText(t.QueryForClipboard)));
+            if (t.IsPlanOnly)
+            {
+                menu.Items.Add(new Separator());
+                menu.Items.Add(Item("Close", () => ResultsHistoryPackage.Instance?.Store.CloseTab(t)));
+                menu.Items.Add(Item("Close All", () => ResultsHistoryPackage.Instance?.Store.CloseAll(t.Owner)));
+                return menu;
+            }
             menu.Items.Add(new Separator());
             menu.Items.Add(Item("Copy Results (Tab-separated)", () => CopyText(t.ToDelimitedText('\t'))));
             menu.Items.Add(Item("Copy Results (Comma-separated)", () => CopyText(t.ToDelimitedText(','))));
@@ -211,7 +229,7 @@ namespace ResultsHistory
             menu.Items.Add(new Separator());
             var export = new MenuItem { Header = "Export to Excel" };
             export.Items.Add(Item("This Result…", () => ExportToExcel(new[] { t }, $"{t.Label}.xlsx")));
-            export.Items.Add(Item("All Results for This Query Window…", () => ExportToExcel(t.Owner.Tabs.ToList(), "Results History.xlsx")));
+            export.Items.Add(Item("All Results for This Query Window…", () => ExportToExcel(t.Owner.Tabs.Where(x => !x.IsPlanOnly).ToList(), "Results History.xlsx")));
             menu.Items.Add(export);
             menu.Items.Add(new Separator());
             menu.Items.Add(Item("Close", () => ResultsHistoryPackage.Instance?.Store.CloseTab(t)));
@@ -312,13 +330,61 @@ namespace ResultsHistory
             Log.Info("clipboard was busy; copy skipped");
         }
 
-        private static object MakeContent(HistoryTab t)
+        /// <summary>"Execution plan" button for a tab whose run kept a plan.</summary>
+        private static Button PlanButton(HistoryTab t, string text)
+        {
+            var b = new Button
+            {
+                Content = text,
+                Padding = new Thickness(10, 2, 10, 2),
+                Margin = new Thickness(6, 3, 6, 3),
+                ToolTip = $"Open this run's {t.Plan.Kind} execution plan in the Plan Viewer",
+            };
+            b.SetResourceReference(StyleProperty, VsResourceKeys.ButtonStyleKey);
+            b.Click += (s, e) => Guard(() => ResultsHistoryPackage.Instance?.OpenPlan(t));
+            return b;
+        }
+
+        /// <summary>A run with a plan and no result sets: what ran, and a button to open the plan.</summary>
+        private static object MakePlanOnlyContent(HistoryTab t)
         {
             var root = new DockPanel();
             var details = new TextBlock { Text = t.Details, Margin = new Thickness(6, 4, 6, 4), TextTrimming = TextTrimming.CharacterEllipsis, ToolTip = t.Details };
-            if (t.Truncated || t.State != CopyState.Complete) details.FontWeight = FontWeights.SemiBold;
             DockPanel.SetDock(details, Dock.Top);
             root.Children.Add(details);
+            var bar = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(6, 6, 6, 8) };
+            bar.Children.Add(PlanButton(t, "Open Execution Plan"));
+            bar.Children.Add(new TextBlock
+            {
+                Text = t.Plan.Actual ? "This run returned no result sets. Its actual execution plan was kept." : "SSMS showed an estimated plan for this run; the query was not executed.",
+                VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(6, 0, 0, 0), Opacity = 0.8,
+            });
+            DockPanel.SetDock(bar, Dock.Top);
+            root.Children.Add(bar);
+            var query = new TextBox
+            {
+                Text = t.QueryText ?? "", IsReadOnly = true, FontFamily = new System.Windows.Media.FontFamily("Consolas"),
+                VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Auto,
+                Margin = new Thickness(6, 0, 6, 6), BorderThickness = new Thickness(1),
+            };
+            query.SetResourceReference(Control.ForegroundProperty, Microsoft.VisualStudio.PlatformUI.EnvironmentColors.ToolWindowTextBrushKey);
+            query.SetResourceReference(Control.BackgroundProperty, Microsoft.VisualStudio.PlatformUI.EnvironmentColors.ToolWindowBackgroundBrushKey);
+            query.SetResourceReference(Control.BorderBrushProperty, Microsoft.VisualStudio.PlatformUI.EnvironmentColors.ToolWindowBorderBrushKey);
+            root.Children.Add(query);
+            return root;
+        }
+
+        private static object MakeContent(HistoryTab t)
+        {
+            if (t.IsPlanOnly) return MakePlanOnlyContent(t);
+            var root = new DockPanel();
+            var top = new DockPanel();
+            var details = new TextBlock { Text = t.Details, Margin = new Thickness(6, 4, 6, 4), TextTrimming = TextTrimming.CharacterEllipsis, ToolTip = t.Details, VerticalAlignment = VerticalAlignment.Center };
+            if (t.Truncated || t.State != CopyState.Complete) details.FontWeight = FontWeights.SemiBold;
+            if (t.Plan != null) { var pb = PlanButton(t, "Execution Plan"); DockPanel.SetDock(pb, Dock.Right); top.Children.Add(pb); }
+            top.Children.Add(details);
+            DockPanel.SetDock(top, Dock.Top);
+            root.Children.Add(top);
 
             var grid = new DataGrid
             {

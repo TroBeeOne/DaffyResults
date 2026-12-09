@@ -1,0 +1,1095 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DaffyResults Plan Viewer (prototype)</title>
+<style>
+:root {
+  --page:#f3f3f3; --surface:#ffffff; --surface2:#f6f6f6; --ink:#191919; --ink2:#666666; --hair:#e7e7e7; --axis:#c2c2c2;
+  --accent:#257de0; --edge:#b4b4b4; --flow:#191919; --shadow:0 1px 3px rgba(0,0,0,.08), 0 4px 14px rgba(0,0,0,.05);
+  --critical:#dc3c3d; --serious:#f18a59; --warning:#fbb315; --offtext:#c42b2c;
+  --font:"Segoe UI", system-ui, sans-serif; --mono:"Cascadia Mono", Consolas, monospace;
+  color-scheme: light;
+}
+:root[data-theme=dark] {
+  --page:#0b0b0b; --surface:#191919; --surface2:#232323; --ink:#efefef; --ink2:#9c9c9c; --hair:#303030; --axis:#474747;
+  --accent:#338ced; --edge:#4c4c4c; --flow:#efefef; --shadow:0 1px 3px rgba(0,0,0,.5);
+  --offtext:#ff7b7b; color-scheme: dark;
+}
+* { box-sizing:border-box; }
+[hidden] { display:none !important; }
+html, body { margin:0; height:100%; background:var(--page); color:var(--ink); font:13px/1.45 var(--font); overflow:hidden; }
+button, select, input { font:inherit; color:inherit; }
+button { background:var(--surface); border:1px solid var(--axis); border-radius:6px; padding:3px 10px; cursor:pointer; }
+button:hover { border-color:var(--accent); }
+button.on { background:var(--ink); color:var(--surface); border-color:var(--ink); }
+:focus-visible { outline:2px solid var(--accent); outline-offset:1px; }
+select, input[type=search] { background:var(--surface); border:1px solid var(--axis); border-radius:6px; padding:3px 6px; }
+#app { display:grid; grid-template-rows:auto 1fr; height:100%; }
+header { display:flex; align-items:center; gap:8px; padding:7px 12px; background:var(--surface); border-bottom:1px solid var(--hair); flex-wrap:wrap; }
+header h1 { font-size:14px; margin:0 6px 0 0; font-weight:600; white-space:nowrap; }
+header .spacer { flex:1; }
+.tag { font-size:11px; padding:1px 9px; border-radius:10px; border:1px solid var(--axis); color:var(--ink2); white-space:nowrap; }
+#stmtSel { max-width:460px; }
+#main { display:grid; grid-template-columns:360px 1fr auto; min-height:0; }
+#main.noleft { grid-template-columns:0 1fr auto; }
+#main.noleft #left { visibility:hidden; }
+#left { overflow:auto; border-right:1px solid var(--hair); background:var(--page); min-width:0; padding:10px; }
+#right { width:380px; overflow:auto; border-left:1px solid var(--hair); background:var(--surface); display:none; }
+#right.open { display:block; }
+.card { background:var(--surface); border:1px solid var(--hair); border-radius:10px; padding:10px 12px; margin-bottom:10px; box-shadow:var(--shadow); }
+.card h2 { font-size:12px; margin:0 0 8px; font-weight:600; display:flex; align-items:center; gap:6px; }
+.card h2 .grow { flex:1; }
+.card h2 .sub { font-weight:400; color:var(--ink2); }
+.small { font-size:11.5px; color:var(--ink2); }
+pre.sql { font:12px/1.45 var(--mono); white-space:pre-wrap; word-break:break-word; margin:0; max-height:4.5em; overflow:hidden; background:var(--surface2); padding:6px 8px; border-radius:6px; cursor:pointer; }
+pre.sql.full { max-height:260px; overflow:auto; }
+.tiles { display:grid; grid-template-columns:repeat(2, 1fr); gap:6px; margin-top:8px; }
+.tile { background:var(--surface2); border-radius:6px; padding:5px 7px; min-width:0; }
+.tile .v { font-size:15px; font-weight:600; font-variant-numeric:tabular-nums; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.tile .k { font-size:10.5px; color:var(--ink2); }
+.bars .b { display:grid; grid-template-columns:1fr 46px; gap:2px 8px; padding:4px 6px; border-radius:6px; cursor:pointer; align-items:center; }
+.bars .b:hover, .issue:hover, .tbl:hover, .qrow:hover { background:var(--surface2); }
+.bars .b.sel { outline:1.5px solid var(--accent); }
+.bars .nm { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-weight:600; font-size:12.5px; }
+.bars .nm span { font-weight:400; color:var(--ink2); }
+.bars .pc { text-align:right; font-variant-numeric:tabular-nums; font-weight:600; }
+.bars .track { grid-column:1 / span 2; height:6px; border-radius:3px; background:var(--hair); overflow:hidden; }
+.bars .fill { height:100%; border-radius:3px; }
+.issue { display:grid; grid-template-columns:auto 1fr; gap:2px 8px; padding:6px; border-radius:6px; cursor:pointer; }
+.issue .t { font-weight:600; font-size:12.5px; }
+.issue .d { grid-column:2; font-size:12px; }
+.issue .h { grid-column:2; font-size:11.5px; color:var(--ink2); }
+.pill { display:inline-block; border-radius:9px; padding:0 7px; font-size:11px; font-weight:600; color:#fff; white-space:nowrap; align-self:start; margin-top:1px; }
+.pill.critical { background:var(--critical); } .pill.serious { background:var(--serious); color:#0b0b0b; } .pill.warning { background:var(--warning); color:#0b0b0b; }
+.tbl { display:grid; grid-template-columns:1fr auto; padding:5px 6px; border-radius:6px; cursor:pointer; gap:0 8px; }
+.tbl.on { outline:1.5px solid var(--accent); }
+.tbl .n { font-weight:600; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.tbl .a { grid-column:1 / span 2; display:flex; gap:4px; flex-wrap:wrap; margin-top:2px; }
+.acc { font-size:11px; border:1px solid var(--axis); border-radius:9px; padding:0 7px; color:var(--ink2); }
+.acc.scan { border-color:var(--ink); color:var(--ink); font-weight:600; }
+.qrow { display:grid; grid-template-columns:auto 1fr 46px; gap:2px 8px; padding:4px 6px; border-radius:6px; cursor:pointer; align-items:center; font-size:12px; }
+.qrow.on { outline:1.5px solid var(--accent); }
+.qrow .tx { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-family:var(--mono); font-size:11.5px; }
+.chips { display:flex; flex-wrap:wrap; gap:5px; margin-top:8px; }
+.chip { border:1px solid var(--axis); border-radius:12px; padding:1px 9px; font-size:12px; cursor:pointer; background:var(--surface); user-select:none; }
+.chip[aria-pressed=true] { background:var(--ink); border-color:var(--ink); color:var(--surface); }
+.chip .n { color:var(--ink2); margin-left:3px; }
+.chip[aria-pressed=true] .n { color:var(--surface); }
+.row { display:flex; gap:6px; align-items:center; }
+.row input[type=search] { flex:1; min-width:0; }
+.mi pre { font:11.5px/1.4 var(--mono); white-space:pre-wrap; overflow-wrap:anywhere; margin:4px 0 0; background:var(--surface2); padding:6px 8px; border-radius:6px; }
+.mi + .mi { margin-top:10px; }
+#canvasWrap { position:relative; min-width:0; overflow:hidden; }
+#svg { width:100%; height:100%; display:block; cursor:grab; user-select:none; touch-action:none; }
+#svg.panning { cursor:grabbing; }
+.nc { fill:var(--surface); stroke:var(--hair); stroke-width:1; filter:drop-shadow(0 1px 2px rgba(0,0,0,.12)); }
+.node { cursor:pointer; }
+.node:hover .nc { stroke:var(--accent); }
+.node.match .nc { stroke:var(--accent); stroke-width:2.5; }
+.node.sel .nc { stroke:var(--flow); stroke-width:3; }
+.node.dim, .edge.dim, .elab.dim { opacity:.18; }
+.t-cat { font:600 10px var(--font); fill:var(--ink2); letter-spacing:.05em; }
+.t-title { font:600 13.5px var(--font); fill:var(--ink); }
+.t-sub { font:11.5px var(--font); fill:var(--ink2); }
+.t-share { font:700 18px var(--font); fill:var(--ink); font-variant-numeric:tabular-nums; }
+.t-time { font:11.5px var(--font); fill:var(--ink2); font-variant-numeric:tabular-nums; }
+.edge { fill:none; stroke:var(--edge); stroke-linecap:round; }
+.edge.flow { stroke:var(--flow); stroke-dasharray:2 7; animation:flow 1s linear infinite; }
+@keyframes flow { to { stroke-dashoffset:-18; } }
+@media (prefers-reduced-motion: reduce) { .edge.flow { animation:none; stroke-dasharray:none; } }
+.elab rect { fill:var(--surface); stroke:var(--hair); }
+.elab text { font:600 10.5px var(--font); fill:var(--ink2); font-variant-numeric:tabular-nums; }
+.elab.off text { fill:var(--offtext); }
+.badge text { font:600 10px var(--font); }
+.tog circle { fill:var(--surface); stroke:var(--axis); }
+.tog text { font:600 11px var(--font); fill:var(--ink2); }
+.t-big, .t-big2 { display:none; }
+.t-big { font:600 24px var(--font); fill:var(--ink); }
+.t-big2 { font:700 24px var(--font); fill:var(--ink2); font-variant-numeric:tabular-nums; }
+svg.lod1 .t-cat, svg.lod1 .t-title, svg.lod1 .t-sub, svg.lod1 .t-share, svg.lod1 .t-time, svg.lod1 .elab { display:none; }
+svg.lod1 .t-big, svg.lod1 .t-big2 { display:block; }
+svg.lod2 .nc { fill:var(--heat); }
+svg.lod2 text, svg.lod2 .elab { display:none; }
+#legend { position:absolute; left:10px; top:8px; background:var(--surface); border:1px solid var(--hair); border-radius:6px; padding:4px 9px; font-size:11.5px; color:var(--ink2); display:flex; gap:12px; align-items:center; pointer-events:none; }
+#legend .ramp { display:inline-block; width:80px; height:8px; border-radius:4px; vertical-align:middle; margin:0 4px; }
+#zoomInfo { position:absolute; right:10px; top:8px; display:flex; gap:4px; align-items:center; }
+#zoomInfo span { font-size:11.5px; color:var(--ink2); min-width:40px; text-align:right; font-variant-numeric:tabular-nums; }
+#zoomInfo button { padding:1px 9px; }
+#mini { position:absolute; right:10px; bottom:10px; width:200px; height:130px; background:var(--surface); border:1px solid var(--axis); border-radius:6px; cursor:crosshair; }
+#tip { position:fixed; pointer-events:none; background:var(--surface); color:var(--ink); border:1px solid var(--axis); border-radius:8px; padding:7px 10px; font-size:12px; box-shadow:0 6px 20px rgba(0,0,0,.2); max-width:360px; display:none; z-index:20; }
+#empty { position:absolute; inset:0; display:flex; align-items:center; justify-content:center; }
+#empty .box { border:2px dashed var(--axis); border-radius:14px; padding:28px 36px; text-align:center; background:var(--surface); max-width:560px; }
+#empty .box p { color:var(--ink2); margin:6px 0 14px; }
+#dropMask { position:fixed; inset:0; background:color-mix(in srgb, var(--accent) 18%, transparent); border:3px dashed var(--accent); display:none; z-index:30; align-items:center; justify-content:center; font-size:20px; font-weight:600; }
+#pasteDlg { border:1px solid var(--axis); border-radius:10px; background:var(--surface); color:var(--ink); padding:14px; width:min(900px, 92vw); }
+#pasteDlg::backdrop { background:rgba(0,0,0,.35); }
+#pasteDlg textarea { width:100%; height:50vh; font:12px var(--mono); background:var(--surface2); color:var(--ink); border:1px solid var(--axis); border-radius:6px; }
+#err { position:absolute; left:50%; top:44px; transform:translateX(-50%); background:var(--critical); color:#fff; padding:6px 12px; border-radius:6px; display:none; z-index:25; max-width:80%; }
+.sec { padding:12px 14px; border-bottom:1px solid var(--hair); }
+.sec h3 { font-size:11px; text-transform:uppercase; letter-spacing:.05em; color:var(--ink2); margin:0 0 6px; font-weight:600; display:flex; align-items:center; }
+.sec h3 .grow { flex:1; }
+.lead { font-size:14px; margin:6px 0 0; }
+dl.kv { display:grid; grid-template-columns:auto 1fr; gap:2px 12px; margin:0; font-size:12px; }
+dl.kv dt { color:var(--ink2); white-space:nowrap; }
+dl.kv dd { margin:0; font-variant-numeric:tabular-nums; word-break:break-word; }
+ol.path { margin:0; padding-left:18px; font-size:12.5px; }
+ol.path li { cursor:pointer; }
+ol.path li:hover { color:var(--accent); }
+.prop { margin:6px 0; }
+.prop .k { color:var(--ink2); font-size:11.5px; }
+.prop pre { font:11.5px/1.4 var(--mono); white-space:pre-wrap; word-break:break-word; margin:2px 0 0; background:var(--surface2); padding:4px 6px; border-radius:6px; max-height:200px; overflow:auto; }
+table.th { border-collapse:collapse; font-size:11.5px; width:100%; font-variant-numeric:tabular-nums; }
+table.th th, table.th td { border-bottom:1px solid var(--hair); padding:2px 4px; text-align:right; }
+table.th th:first-child, table.th td:first-child { text-align:left; }
+details summary { cursor:pointer; color:var(--ink2); font-size:12px; }
+kbd { font:11px var(--mono); border:1px solid var(--axis); border-radius:3px; padding:0 4px; }
+a { color:var(--accent); }
+</style>
+</head>
+<body>
+<div id="app">
+  <header>
+    <h1>Plan Viewer <span class="small">DaffyResults</span></h1>
+    <button id="btnLeft" title="Show or hide the insights panel">☰</button>
+    <button id="btnOpen" title="Open a .sqlplan or .xml file">Open…</button>
+    <button id="btnPaste" title="Paste plan XML (or press Ctrl+V anywhere)">Paste XML</button>
+    <span id="kind" class="tag" hidden></span>
+    <select id="stmtSel" hidden aria-label="Query"></select>
+    <span class="spacer"></span>
+    <button id="btnHot" title="Highlight the path through the slowest steps (H)" hidden>Slowest path</button>
+    <button id="btnSimple" class="on" title="Hide pass-through steps (compute, thread exchange, bitmap) unless they matter">Simplified</button>
+    <label class="small" for="colorBy">Rank by</label>
+    <select id="colorBy" aria-label="Rank and colour steps by">
+      <option value="share">Time (or cost)</option>
+      <option value="cost">Estimated cost</option>
+      <option value="reads" data-actual>Logical reads</option>
+      <option value="rows">Rows</option>
+      <option value="estoff" data-actual>Estimate error</option>
+    </select>
+    <button id="btnTheme" title="Light or dark">◐</button>
+    <input type="file" id="file" accept=".sqlplan,.xml,.txt" hidden>
+  </header>
+  <div id="main">
+    <aside id="left" aria-label="Insights"></aside>
+    <div id="canvasWrap">
+      <svg id="svg" aria-label="Execution plan diagram">
+        <defs>
+          <marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="9" markerHeight="9" markerUnits="userSpaceOnUse" orient="auto">
+            <path d="M0,0 L10,5 L0,10 z" fill="var(--edge)"></path>
+          </marker>
+          <marker id="arrowFlow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="10" markerHeight="10" markerUnits="userSpaceOnUse" orient="auto">
+            <path d="M0,0 L10,5 L0,10 z" fill="var(--flow)"></path>
+          </marker>
+        </defs>
+        <g id="vp"><g id="edges"></g><g id="nodes"></g><g id="elabs"></g></g>
+      </svg>
+      <div id="legend" hidden></div>
+      <div id="zoomInfo" hidden><button id="zOut" title="Zoom out (-)">−</button><span id="zPct">100%</span><button id="zIn" title="Zoom in (+)">+</button><button id="zFit" title="Fit to window (F)">Fit</button></div>
+      <canvas id="mini" hidden></canvas>
+      <div id="empty"><div class="box">
+        <h2 style="margin:0">Open an execution plan</h2>
+        <p>Drop a <b>.sqlplan</b> file here, press <kbd>Ctrl</kbd>+<kbd>V</kbd> to paste plan XML, or use the buttons.<br>
+        In SSMS: right-click a plan → <i>Show Execution Plan XML…</i> or <i>Save Execution Plan As…</i>. Estimated and actual plans both work.</p>
+        <button id="btnOpen2">Open file…</button> <button id="btnPaste2">Paste XML…</button>
+      </div></div>
+      <div id="err" role="alert"></div>
+    </div>
+    <aside id="right" aria-label="Step details"></aside>
+  </div>
+</div>
+<div id="tip"></div>
+<div id="dropMask">Drop the plan file</div>
+<dialog id="pasteDlg">
+  <form method="dialog">
+    <div style="display:flex;align-items:center;margin-bottom:8px"><b style="flex:1">Paste execution plan XML</b><button value="cancel">Close</button></div>
+    <textarea id="pasteText" spellcheck="false" placeholder="&lt;ShowPlanXML xmlns=&quot;http://schemas.microsoft.com/sqlserver/2004/07/showplan&quot; …"></textarea>
+    <div style="text-align:right;margin-top:8px"><button id="pasteGo" value="ok">Show plan</button></div>
+  </form>
+</dialog>
+<!-- A host (DaffyResults in SSMS) or a test can put plan XML in here; it is shown on load. -->
+<script type="text/xml" id="embedded-plan"></script>
+<script>
+'use strict';
+// ============================================================ constants & state
+const W = 230, H = 80, GX = 34, GY = 74;
+const RAMP = {
+  light: ['#84b9f3','#6aabf1','#519ced','#338ced','#257de0','#2370cd','#1b64be','#1757ac','#0f4a96','#0e3d7e'],
+  dark:  ['#1757ac','#1b64be','#2370cd','#257de0','#338ced','#519ced','#6aabf1','#84b9f3','#9dc8f7','#b6d5f8']
+};
+const SKIP = new Set(['OutputList','Warnings','MemoryFractions','RunTimeInformation','RunTimePartitionSummary','InternalInfo']);
+const SEEK_OPS = { EQ:'=', GT:'>', GE:'>=', LT:'<', LE:'<=', IS:'IS', ISNOT:'IS NOT', IS_NOT:'IS NOT' };
+const PASS_THROUGH = /^(Compute Scalar|Parallelism|Bitmap)$/;
+const FILTERS = [
+  ['scan','Scans'], ['lookup','Lookups'], ['warning','Warnings'], ['spill','Spills'], ['estoff','Bad estimates'],
+  ['convert','Conversions'], ['sort','Sorts'], ['hash','Hash'], ['spool','Spools'], ['nojoin','No join predicate'], ['nostats','No statistics']
+];
+const S = { plan:null, stmt:null, sel:null, focus:null, focusName:'', view:{k:1,x:0,y:0}, filters:new Set(), search:'', table:null,
+            colorBy:'share', simplify:true, matches:null, theme:null, fullSql:false, insights:[] };
+const $ = (s, r = document) => r.querySelector(s);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const isTrue = v => /^(1|true)$/i.test(v || '');
+
+// ============================================================ parsing (ShowPlanXML)
+function kids(el, name) { const o = []; if (el) for (const c of el.children) if (c.localName === name) o.push(c); return o; }
+function kid(el, name) { if (el) for (const c of el.children) if (c.localName === name) return c; return null; }
+function own(el, name, out = []) { // descendants named `name` that belong to this operator, not to a nested RelOp
+  if (!el) return out;
+  for (const c of el.children) { if (c.localName === 'RelOp') continue; if (c.localName === name) out.push(c); own(c, name, out); }
+  return out;
+}
+function num(el, a) { const v = el.getAttribute(a); return v == null || v === '' ? null : Number(v); }
+function attrs(el) { const o = {}; if (el) for (const a of el.attributes) o[a.name] = a.value; return o; }
+// [#orders______..._00000000001A] -> #orders ; [dbo].[x] -> dbo.x
+const unb = s => (s || '').replace(/^\[|\]$/g, '').replace(/\]\.\[/g, '.').replace(/^(#[^#]+?)_{5,}[0-9A-F]{12}$/i, '$1');
+function colRef(c) { const t = c.getAttribute('Alias') || c.getAttribute('Table'); return [t, c.getAttribute('Column')].filter(Boolean).map(unb).join('.'); }
+function scalar(el) { if (!el) return ''; const so = el.localName === 'ScalarOperator' ? el : own(el, 'ScalarOperator')[0]; return so ? (so.getAttribute('ScalarString') || '') : ''; }
+function decodeBytes(buf) {
+  const b = new Uint8Array(buf);
+  if (b[0] === 0xFF && b[1] === 0xFE) return new TextDecoder('utf-16le').decode(b);
+  if (b[0] === 0xFE && b[1] === 0xFF) return new TextDecoder('utf-16be').decode(b);
+  if (b.length > 1 && b[1] === 0 && b[0] !== 0) return new TextDecoder('utf-16le').decode(b);
+  return new TextDecoder('utf-8').decode(b);
+}
+function parsePlan(text) {
+  text = String(text).replace(/^﻿/, '').trim().replace(/^<\?xml[^>]*\?>/, '').trim();
+  if (!text.startsWith('<')) throw new Error("That isn't plan XML. It should start with <ShowPlanXML …>.");
+  const doc = new DOMParser().parseFromString(text, 'application/xml');
+  const perr = doc.getElementsByTagName('parsererror')[0];
+  if (perr) throw new Error('The XML could not be read: ' + perr.textContent.replace(/\s+/g, ' ').slice(0, 220));
+  const root = doc.documentElement;
+  if (root.localName !== 'ShowPlanXML') throw new Error(`This XML is not an execution plan (expected <ShowPlanXML>, found <${root.localName}>).`);
+  const statements = [];
+  for (const qp of root.getElementsByTagNameNS('*', 'QueryPlan')) {
+    const s = qp.parentElement, rel = kid(qp, 'RelOp');
+    if (!s || !s.localName.startsWith('Stmt') || !rel) continue;
+    statements.push(parseStatement(s, qp, rel, statements.length));
+  }
+  if (!statements.length) throw new Error('The plan has no statements with operators.');
+  const total = statements.reduce((a, s) => a + (s.cost || 0), 0);
+  statements.forEach(s => s.batchPct = total > 0 ? s.cost / total * 100 : null);
+  const totalMs = statements.reduce((a, s) => a + (+s.times.ElapsedTime || 0), 0);
+  statements.forEach(s => s.batchTimePct = totalMs > 0 ? (+s.times.ElapsedTime || 0) / totalMs * 100 : null);
+  return { statements, actual: statements.some(s => s.actual) };
+}
+function parseStatement(s, qp, rel, idx) {
+  const st = { idx, text: (s.getAttribute('StatementText') || '').trim(), type: s.getAttribute('StatementType') || s.localName.replace(/^Stmt/, ''),
+    cost: num(s, 'StatementSubTreeCost'), estRows: num(s, 'StatementEstRows'), attrs: attrs(s), qpAttrs: attrs(qp), nodes: [] };
+  const rootOp = parseRelOp(rel, null, st.nodes);
+  if (st.cost == null) st.cost = rootOp.subtree;
+  const top = { key: st.nodes.length, synthetic: true, id: null, physical: 'Result', logical: '', name: 'Result', children: [rootOp], parent: null,
+    subtree: st.cost, ownCost: 0, pct: 0, share: 0, estRows: st.estRows, estExecs: 1, flags: new Set(), warnings: [], props: [], output: [], object: '' };
+  rootOp.parent = top; st.nodes.push(top); st.root = top;
+  for (const n of st.nodes) {
+    if (n.synthetic) continue;
+    n.ownCost = Math.max(0, (n.subtree || 0) - n.children.reduce((a, c) => a + (c.subtree || 0), 0));
+    n.pct = st.cost > 0 ? n.ownCost / st.cost * 100 : 0;
+    if (n.runtime && n.runtime.elapsed != null) {
+      const batch = (n.runtime.mode || n.mode) === 'Batch';
+      const childMax = Math.max(0, ...n.children.map(c => (c.runtime && c.runtime.elapsed) || 0));
+      n.ownTime = batch ? n.runtime.elapsed : Math.max(0, n.runtime.elapsed - childMax);
+    }
+  }
+  st.mem = attrs(kid(qp, 'MemoryGrantInfo'));
+  st.times = attrs(kid(qp, 'QueryTimeStats'));
+  st.waits = kids(kid(qp, 'WaitStats'), 'Wait').map(attrs).sort((a, b) => b.WaitTimeMs - a.WaitTimeMs);
+  st.params = kids(kid(qp, 'ParameterList'), 'ColumnReference').map(c => ({ name: c.getAttribute('Column'), compiled: c.getAttribute('ParameterCompiledValue'), runtime: c.getAttribute('ParameterRuntimeValue') }));
+  st.warnings = parseWarnings(kid(qp, 'Warnings'));
+  st.missing = parseMissing(kid(qp, 'MissingIndexes'));
+  st.actual = st.nodes.some(n => n.runtime);
+  for (const n of st.nodes) computeFlags(n);
+  // share of time (actual plans) or of estimated cost
+  const totOwn = st.nodes.reduce((a, n) => a + (n.ownTime || 0), 0);
+  st.useTime = st.actual && totOwn > 0;
+  for (const n of st.nodes) if (!n.synthetic) n.share = st.useTime ? (n.ownTime || 0) / totOwn * 100 : n.pct;
+  st.maxRows = Math.max(1, ...st.nodes.map(edgeRows));
+  for (const n of st.nodes) describe(n);
+  return st;
+}
+function parseRelOp(el, parent, nodes) {
+  const n = { key: nodes.length, parent, synthetic: false, children: [], flags: new Set(), warnings: [] };
+  nodes.push(n);
+  n.id = num(el, 'NodeId'); n.physical = el.getAttribute('PhysicalOp') || '?'; n.logical = el.getAttribute('LogicalOp') || '';
+  n.estRows = num(el, 'EstimateRows'); n.estRowsRead = num(el, 'EstimatedRowsRead');
+  n.estExecs = 1 + (num(el, 'EstimateRebinds') || 0) + (num(el, 'EstimateRewinds') || 0);
+  n.estIO = num(el, 'EstimateIO'); n.estCPU = num(el, 'EstimateCPU'); n.subtree = num(el, 'EstimatedTotalSubtreeCost') || 0;
+  n.avgRowSize = num(el, 'AvgRowSize'); n.tableCard = num(el, 'TableCardinality');
+  n.parallel = isTrue(el.getAttribute('Parallel')); n.mode = el.getAttribute('EstimatedExecutionMode') || 'Row';
+  n.relAttrs = attrs(el);
+  const op = n.opEl = [...el.children].find(c => !SKIP.has(c.localName)) || null;
+  n.opAttrs = attrs(op);
+  n.lookup = !!op && isTrue(op.getAttribute('Lookup'));
+  const obj = own(op, 'Object')[0];
+  if (obj) {
+    const a = attrs(obj);
+    n.table = unb(a.Table); n.index = unb(a.Index); n.alias = unb(a.Alias);
+    n.object = n.table + (n.index ? '.' + n.index : '');
+    n.objFull = [a.Database, a.Schema, a.Table].filter(Boolean).map(unb).join('.');
+  } else n.object = '';
+  n.props = collectProps(op);
+  n.output = own(kid(el, 'OutputList'), 'ColumnReference').map(colRef);
+  const rti = kid(el, 'RunTimeInformation');
+  if (rti) {
+    const th = kids(rti, 'RunTimeCountersPerThread').map(attrs);
+    const has = k => th.some(t => t[k] != null), sum = k => th.reduce((a, t) => a + (+t[k] || 0), 0), max = k => th.reduce((a, t) => Math.max(a, +t[k] || 0), 0);
+    n.runtime = { threads: th, rows: sum('ActualRows'), execs: sum('ActualExecutions'),
+      elapsed: has('ActualElapsedms') ? max('ActualElapsedms') : null, cpu: has('ActualCPUms') ? sum('ActualCPUms') : null,
+      reads: has('ActualLogicalReads') ? sum('ActualLogicalReads') : null, physReads: has('ActualPhysicalReads') ? sum('ActualPhysicalReads') : null,
+      rowsRead: has('ActualRowsRead') ? sum('ActualRowsRead') : null, mode: (th[0] && th[0].ActualExecutionMode) || null };
+  }
+  n.warnings = parseWarnings(kid(el, 'Warnings'));
+  const childEls = [];
+  (function walk(e) { for (const c of e.children) { if (c.localName === 'RelOp') childEls.push(c); else walk(c); } })(el);
+  n.children = childEls.map(c => parseRelOp(c, n, nodes));
+  return n;
+}
+function collectProps(op) {
+  const P = []; if (!op) return P;
+  const add = (k, v) => { if (v != null && String(v).trim() !== '') P.push([k, String(v)]); };
+  const cols = e => own(e, 'ColumnReference').map(colRef).join(', ');
+  const seeks = own(op, 'SeekKeys').map(fmtSeek).filter(Boolean);
+  if (seeks.length) add('Seek predicate', seeks.join('\nOR '));
+  own(op, 'Predicate').forEach(p => add('Predicate', scalar(p)));
+  own(op, 'ProbeResidual').forEach(p => add('Probe residual', scalar(p)));
+  own(op, 'HashKeysBuild').forEach(e => add('Hash keys (build)', cols(e)));
+  own(op, 'HashKeysProbe').forEach(e => add('Hash keys (probe)', cols(e)));
+  own(op, 'OuterReferences').forEach(e => add('Outer references', cols(e)));
+  own(op, 'GroupBy').forEach(e => add('Group by', cols(e)));
+  own(op, 'OrderBy').forEach(e => add('Order by', kids(e, 'OrderByColumn').map(o => own(o, 'ColumnReference').map(colRef).join('') + (isTrue(o.getAttribute('Ascending')) ? ' ASC' : ' DESC')).join(', ')));
+  own(op, 'PartitionColumns').forEach(e => add('Partition columns', cols(e)));
+  own(op, 'TopExpression').forEach(e => add('Top', scalar(e)));
+  for (const dv of own(op, 'DefinedValues')) {
+    add('Defined values', kids(dv, 'DefinedValue').slice(0, 40).map(d => {
+      const c = kid(d, 'ColumnReference'), so = kid(d, 'ScalarOperator');
+      return (c ? colRef(c) : '') + (so ? ' = ' + (so.getAttribute('ScalarString') || '') : '');
+    }).join('\n'));
+  }
+  return P;
+}
+function fmtSeek(sk) {
+  const parts = [];
+  for (const r of sk.children) {
+    if (!/^(Prefix|StartRange|EndRange|IsNotNull)$/.test(r.localName)) continue;
+    const st = r.getAttribute('ScanType'), rc = kid(r, 'RangeColumns'), re = kid(r, 'RangeExpressions');
+    const cs = own(rc || r, 'ColumnReference').map(colRef), ex = re ? kids(re, 'ScalarOperator').map(s => s.getAttribute('ScalarString')) : [];
+    cs.forEach((c, i) => parts.push(r.localName === 'IsNotNull' ? `${c} IS NOT NULL` : `${c} ${SEEK_OPS[st] || st} ${ex[i] ?? ''}`.trim()));
+  }
+  return parts.join(' AND ');
+}
+function parseWarnings(w) {
+  const o = []; if (!w) return o;
+  const a = attrs(w), kb = v => v == null ? '' : fmtKB(+v);
+  if (isTrue(a.NoJoinPredicate)) o.push({ level:'critical', flag:'nojoin', label:'No join predicate', detail:'Every row on one side is matched with every row on the other.' });
+  if (isTrue(a.SpatialGuess)) o.push({ level:'warning', label:'Spatial guess', detail:'Rows for a spatial index were guessed.' });
+  if (isTrue(a.UnmatchedIndexes)) o.push({ level:'warning', label:'Unmatched indexes', detail:'A filtered index could not be used because of parameterization.' });
+  for (const c of w.children) {
+    const x = attrs(c);
+    switch (c.localName) {
+      case 'SpillToTempDb': o.push({ level:'critical', flag:'spill', label:'Spill to tempdb', detail:`Spill level ${x.SpillLevel ?? '?'}${x.SpilledThreadCount ? `, ${x.SpilledThreadCount} thread(s)` : ''}.` }); break;
+      case 'SortSpillDetails': case 'HashSpillDetails': case 'ExchangeSpillDetails':
+        o.push({ level:'critical', flag:'spill', label: c.localName.replace('SpillDetails', '') + ' spill',
+          detail:`Wrote ${fmtN(x.WritesToTempDb)} and read ${fmtN(x.ReadsFromTempDb)} pages in tempdb.` + (x.GrantedMemoryKb ? ` It had ${kb(x.GrantedMemoryKb)} of memory.` : '') }); break;
+      case 'ColumnsWithNoStatistics': o.push({ level:'warning', flag:'nostats', label:'No statistics', detail:'Columns without statistics: ' + own(c, 'ColumnReference').map(colRef).join(', ') }); break;
+      case 'PlanAffectingConvert': o.push({ level:'serious', flag:'convert', label:'Type conversion', detail:`${x.ConvertIssue}: ${x.Expression}` }); break;
+      case 'MemoryGrantWarning': o.push({ level:'serious', flag:'memgrant', label:'Memory grant', detail:`${x.GrantWarningKind}: asked for ${kb(x.RequestedMemory)}, got ${kb(x.GrantedMemory)}, used ${kb(x.MaxUsedMemory)}.` }); break;
+      case 'WaitWarning': o.push({ level:'serious', label:'Wait', detail:`${x.WaitType}: ${fmtN(x.WaitTime)} ms` }); break;
+      default: o.push({ level:'warning', label:c.localName.replace(/([a-z])([A-Z])/g, '$1 $2'), detail:Object.entries(x).map(([k, v]) => `${k}=${v}`).join(', ') });
+    }
+  }
+  return o;
+}
+function parseMissing(mi) {
+  const out = [];
+  for (const g of kids(mi, 'MissingIndexGroup')) for (const m of kids(g, 'MissingIndex')) {
+    const r = { impact: num(g, 'Impact'), db: m.getAttribute('Database'), schema: m.getAttribute('Schema'), table: m.getAttribute('Table'), eq: [], ineq: [], inc: [] };
+    for (const cg of kids(m, 'ColumnGroup')) {
+      const names = kids(cg, 'Column').map(c => c.getAttribute('Name')), u = cg.getAttribute('Usage');
+      if (u === 'EQUALITY') r.eq.push(...names); else if (u === 'INEQUALITY') r.ineq.push(...names); else r.inc.push(...names);
+    }
+    out.push(r);
+  }
+  return out.sort((a, b) => (b.impact || 0) - (a.impact || 0));
+}
+function computeFlags(n) {
+  if (n.synthetic) return;
+  const f = n.flags;
+  if (/Scan/.test(n.physical) && !n.lookup && n.physical !== 'Constant Scan') f.add('scan');
+  if (n.lookup || n.physical === 'RID Lookup') f.add('lookup');
+  if (n.physical === 'Sort') f.add('sort');
+  if (/^Hash Match/.test(n.physical)) f.add('hash');
+  if (/Spool/.test(n.physical)) f.add('spool');
+  const conv = n.props.find(([k, v]) => /^(Predicate|Seek predicate|Probe residual)$/.test(k) && /CONVERT_IMPLICIT/i.test(v));
+  if (conv && !n.warnings.some(w => w.flag === 'convert')) {
+    const m = /CONVERT_IMPLICIT\([^()]*(\([^()]*\))?[^()]*\)/i.exec(conv[1]);
+    n.warnings.push({ level:'serious', flag:'convert', label:'Implicit conversion', detail:`A value is converted on every row${m ? `: ${m[0]}` : ''}.` });
+  }
+  if (n.runtime && n.runtime.execs > 0 && n.estRows != null) {
+    // Parallel operators report one execution per thread, so when the step was estimated to run once
+    // compare total rows; otherwise (inner side of a loop) compare rows per execution.
+    const per = n.estExecs <= 1.0001 ? n.runtime.rows : n.runtime.rows / n.runtime.execs, ratio = Math.max(per, 1) / Math.max(n.estRows, 1);
+    n.estRatio = ratio;
+    if ((ratio >= 10 || ratio <= 0.1) && Math.max(per, n.estRows) >= 100)
+      n.warnings.push({ level:'serious', flag:'estoff', label: ratio > 1 ? `${fmtRatio(ratio)} more rows than estimated` : `${fmtRatio(1 / ratio)} fewer rows than estimated`,
+        detail: n.estExecs <= 1.0001 ? `Expected ${fmtN(Math.round(n.estRows))} rows, got ${fmtN(n.runtime.rows)}.` : `Expected ${fmtN(Math.round(n.estRows))} rows per execution, got ${fmtN(Math.round(per))} (${fmtN(n.runtime.execs)} executions).` });
+  }
+  for (const w of n.warnings) { f.add('warning'); if (w.flag) f.add(w.flag); }
+}
+
+// ============================================================ plain-language names
+function describe(n) {
+  const p = n.physical, l = n.logical || '', t = n.table || '', ix = n.index;
+  let cat = 'STEP', title = p, sub = '';
+  const joinKind = l.replace(/ Join$/, '').toLowerCase();
+  if (n.synthetic) { cat = 'RESULT'; title = 'Result'; }
+  else if (n.lookup || p === 'RID Lookup') { cat = 'READ'; title = `Look up ${t || 'rows'}`; sub = 'row by row' + (ix ? ` · ${ix}` : ''); }
+  else if (/Index Seek/.test(p)) { cat = 'READ'; title = `Seek ${t}`; sub = ix ? `via ${ix}` : ''; }
+  else if (p === 'Constant Scan') { cat = 'READ'; title = 'Constant rows'; }
+  else if (/Scan/.test(p)) { cat = 'READ'; title = `Scan ${t || p}`; sub = (/Columnstore/.test(p) ? 'columnstore' : p === 'Table Scan' ? 'whole heap' : ix ? `all of ${ix}` : 'all rows') + (n.props.some(x => x[0] === 'Predicate') ? ' · filtered' : ''); }
+  else if (p === 'Table-valued function') { cat = 'READ'; title = `Function ${t}`.trim(); }
+  else if (p === 'Nested Loops') { cat = 'JOIN'; title = `${cap(joinKind)} join`; sub = 'loops: inner side runs per row'; }
+  else if (p === 'Merge Join') { cat = 'JOIN'; title = `${cap(joinKind)} join`; sub = 'merge of sorted inputs'; }
+  else if (p === 'Adaptive Join') { cat = 'JOIN'; title = `${cap(joinKind)} join`; sub = 'adaptive (hash or loops)'; }
+  else if (p === 'Hash Match' && /Join|Semi|Anti|Union|Intersect|Except/.test(l)) { cat = 'JOIN'; title = `${cap(joinKind)} join`; sub = 'hash table'; }
+  else if (p === 'Hash Match' || p === 'Stream Aggregate' || p === 'Window Aggregate') {
+    cat = 'GROUP'; title = /Distinct/.test(l) ? 'Remove duplicates' : 'Group & aggregate';
+    sub = p === 'Hash Match' ? 'hash table' : p === 'Stream Aggregate' ? 'streaming' : 'window';
+    const g = n.props.find(x => x[0] === 'Group by'); if (g) sub += ` · by ${shortCols(g[1])}`;
+  }
+  else if (p === 'Sort') { cat = 'SORT'; title = /TopN/.test(l) ? 'Sort, keep top N' : /Distinct/.test(l) ? 'Sort & remove duplicates' : 'Sort'; const o = n.props.find(x => x[0] === 'Order by'); if (o) sub = 'by ' + shortCols(o[1]); }
+  else if (p === 'Top') { cat = 'LIMIT'; title = 'Keep top rows'; const t2 = n.props.find(x => x[0] === 'Top'); if (t2) sub = 'TOP ' + t2[1].replace(/^\(|\)$/g, ''); }
+  else if (p === 'Filter') { cat = 'FILTER'; title = 'Filter rows'; }
+  else if (p === 'Parallelism') { cat = 'THREADS'; title = /Gather/.test(l) ? 'Gather threads' : /Repartition/.test(l) ? 'Reshuffle between threads' : 'Split across threads'; }
+  else if (p === 'Compute Scalar') { cat = 'COMPUTE'; title = 'Compute values'; }
+  else if (p === 'Concatenation') { cat = 'UNION'; title = 'Append inputs'; sub = 'UNION ALL'; }
+  else if (/Spool/.test(p)) { cat = 'CACHE'; title = 'Spool (cache rows)'; sub = l; }
+  else if (p === 'Bitmap') { cat = 'FILTER'; title = 'Bitmap filter'; sub = 'pre-filters the other join input'; }
+  else if (p === 'Segment') { cat = 'WINDOW'; title = 'Split into groups'; }
+  else if (p === 'Sequence Project') { cat = 'WINDOW'; title = 'Number rows'; }
+  else if (/Insert|Update|Delete|Merge/.test(p)) { cat = 'WRITE'; title = `${p.replace(/^(Clustered |Table |Index )/, '')} ${t}`.trim(); sub = ix || ''; }
+  else if (p === 'Assert') { cat = 'CHECK'; title = 'Check a condition'; }
+  n.cat = cat; n.title = title; n.sub = sub;
+}
+const cap = s => s ? s[0].toUpperCase() + s.slice(1) : s;
+function shortCols(s) { const parts = s.split(/,\s*/).map(c => c.replace(/^.*\./, '')); return parts.slice(0, 3).join(', ') + (parts.length > 3 ? ` +${parts.length - 3}` : ''); }
+
+// ============================================================ formatting
+const fmtN = v => v == null || v === '' || isNaN(+v) ? '–' : Number(v).toLocaleString('en-US', { maximumFractionDigits: 2 });
+function fmtC(v) {
+  if (v == null || isNaN(v)) return '–';
+  const a = Math.abs(v);
+  if (a >= 1e9) return (v / 1e9).toFixed(a >= 1e10 ? 0 : 1) + 'B';
+  if (a >= 1e6) return (v / 1e6).toFixed(a >= 1e7 ? 0 : 1) + 'M';
+  if (a >= 1e4) return (v / 1e3).toFixed(a >= 1e5 ? 0 : 1) + 'K';
+  return Math.round(v).toLocaleString('en-US');
+}
+const fmtPct = p => p == null ? '–' : p > 0 && p < 1 ? '<1%' : Math.round(p) + '%';
+const fmtCost = c => c == null ? '–' : c < 0.001 ? c.toExponential(1) : c.toPrecision(4).replace(/\.?0+$/, '');
+const fmtMs = ms => ms == null || isNaN(ms) ? '–' : ms >= 1000 ? (ms / 1000).toFixed(ms >= 10000 ? 1 : 2) + ' s' : Math.round(ms) + ' ms';
+function fmtKB(kb) { if (kb == null || isNaN(kb)) return '–'; return kb >= 1048576 ? (kb / 1048576).toFixed(1) + ' GB' : kb >= 1024 ? (kb / 1024).toFixed(1) + ' MB' : kb + ' KB'; }
+const fmtRatio = r => (r >= 100 ? Math.round(r).toLocaleString('en-US') : r.toFixed(1).replace(/\.0$/, '')) + '×';
+const edgeRows = n => n.synthetic ? 0 : n.runtime ? n.runtime.rows : (n.estRows || 0) * (n.estExecs || 1);
+const rowsRead = n => n.runtime && n.runtime.rowsRead != null ? n.runtime.rowsRead : n.estRowsRead != null ? n.estRowsRead * (n.estExecs || 1) : null;
+const measureCtx = document.createElement('canvas').getContext('2d');
+function fit(text, font, maxW) {
+  text = String(text || ''); measureCtx.font = font;
+  if (measureCtx.measureText(text).width <= maxW) return text;
+  let lo = 0, hi = text.length;
+  while (lo < hi) { const m = (lo + hi + 1) >> 1; if (measureCtx.measureText(text.slice(0, m) + '…').width <= maxW) lo = m; else hi = m - 1; }
+  return text.slice(0, lo) + '…';
+}
+const textW = (t, font) => { measureCtx.font = font; return measureCtx.measureText(t).width; };
+
+// ============================================================ metric
+const unit = () => S.stmt.useTime ? 'time' : 'cost';
+function metricOf(n) {
+  if (n.synthetic) return 0;
+  switch (S.colorBy) {
+    case 'cost': return n.pct;
+    case 'reads': return (n.runtime && n.runtime.reads) || 0;
+    case 'rows': return Math.log10(1 + edgeRows(n));
+    case 'estoff': return n.estRatio ? Math.abs(Math.log10(n.estRatio)) : 0;
+    default: return n.share;
+  }
+}
+function metricText(n) {
+  switch (S.colorBy) {
+    case 'cost': return fmtPct(n.pct);
+    case 'reads': return n.runtime && n.runtime.reads != null ? fmtC(n.runtime.reads) : '–';
+    case 'rows': return fmtC(edgeRows(n));
+    case 'estoff': return n.estRatio ? (n.estRatio >= 1 ? '↑' + fmtRatio(n.estRatio) : '↓' + fmtRatio(1 / n.estRatio)) : '–';
+    default: return fmtPct(n.share);
+  }
+}
+const metricLabel = () => ({ share: S.stmt && S.stmt.useTime ? 'share of time (approx.)' : 'share of estimated cost', cost: 'share of estimated cost', reads: 'logical reads', rows: 'rows', estoff: 'estimate error' }[S.colorBy]);
+const ramp = () => RAMP[S.theme === 'dark' ? 'dark' : 'light'];
+function heat(t) { const r = ramp(); return r[Math.min(r.length - 1, Math.max(0, Math.floor(t * r.length)))]; }
+
+// ============================================================ load
+const host = m => { try { if (window.chrome && window.chrome.webview) window.chrome.webview.postMessage(m); } catch (_) {} };
+function loadText(text, result, results) {
+  try {
+    const plan = parsePlan(text);
+    S.plan = plan;
+    $('#empty').hidden = true; ['#legend', '#zoomInfo', '#mini', '#btnHot'].forEach(s => $(s).hidden = false);
+    $('#kind').hidden = false; $('#kind').textContent = plan.actual ? 'Actual plan' : 'Estimated plan';
+    for (const o of $('#colorBy').options) o.disabled = o.hasAttribute('data-actual') && !plan.actual;
+    if ($('#colorBy').selectedOptions[0].disabled) { $('#colorBy').value = 'share'; S.colorBy = 'share'; }
+    const sel = $('#stmtSel'); sel.innerHTML = '';
+    plan.statements.forEach((s, i) => { const o = document.createElement('option'); o.value = i; o.textContent = `Query ${i + 1} of ${plan.statements.length} · ${s.text.replace(/\s+/g, ' ').slice(0, 70)}`; sel.appendChild(o); });
+    sel.hidden = plan.statements.length < 2;
+    let best = 0; const w = s => plan.actual ? (+s.times.ElapsedTime || 0) : (s.cost || 0);
+    plan.statements.forEach((s, i) => { if (w(s) > w(plan.statements[best])) best = i; });
+    // Opened from a result tab: when the batch's SELECTs line up one-to-one with its result sets, open that one.
+    const sel2 = plan.statements.filter(s => /^SELECT$/i.test(s.type));
+    if (result > 0 && sel2.length === results) best = sel2[result - 1].idx;
+    showStatement(best); hideErr();
+    if (document.activeElement && document.activeElement !== document.body) document.activeElement.blur();
+    host({ loaded: true, statements: plan.statements.length, shown: S.stmt.idx + 1, steps: S.stmt.nodes.length - 1, actual: plan.actual });
+  } catch (e) { showErr(e.message || String(e)); host({ error: e.message || String(e) }); }
+}
+function showStatement(i) {
+  $('#stmtSel').value = i;
+  S.stmt = S.plan.statements[i]; S.sel = null; S.focus = null; S.focusName = ''; S.table = null; $('#btnHot').classList.remove('on');
+  layout(); renderAll(); fitView(false); closeDetails();
+}
+
+// ============================================================ layout: tables on top, result at the bottom
+const hideable = n => S.simplify && !n.synthetic && PASS_THROUGH.test(n.physical) && !n.warnings.length && n.children.length === 1 && n.share < 2;
+function vkids(n) { const out = []; for (const c of n.children) { if (hideable(c)) out.push(...vkids(c)); else out.push(c); } return out; }
+function hiddenBetween(child) { const h = []; for (let p = child.parent; p && hideable(p); p = p.parent) h.push(p); return h; }
+function layout() {
+  const st = S.stmt; let slot = 0; const vis = [];
+  (function rec(n, vp) {
+    vis.push(n); n.vparent = vp;
+    const ch = n.collapsed ? [] : vkids(n); n.vch = ch;
+    if (!ch.length) { n.h = 0; n.x = slot++ * (W + GX); return; }
+    ch.forEach(c => rec(c, n));
+    n.h = Math.max(...ch.map(c => c.h)) + 1; n.x = (ch[0].x + ch[ch.length - 1].x) / 2;
+  })(st.root, null);
+  for (const n of st.nodes) if (!vis.includes(n)) { n.vch = []; }
+  for (const n of vis) n.y = n.h * (H + GY);
+  st.visible = vis;
+  let mx = 0, my = 0; for (const n of vis) { mx = Math.max(mx, n.x + W); my = Math.max(my, n.y + H); }
+  st.bounds = { x: -30, y: -40, w: mx + 60, h: my + 80 };
+}
+const descCount = n => n.children.reduce((a, c) => a + 1 + descCount(c), 0);
+function lineage(n) {
+  const s = new Set([n]);
+  (function up(m) { for (const c of m.vch || []) { s.add(c); up(c); } })(n);
+  for (let p = n.vparent; p; p = p.vparent) s.add(p);
+  return s;
+}
+function hotPath() {
+  const sub = new Map();
+  const tot = n => { if (sub.has(n)) return sub.get(n); const v = (metricOf(n) || 0) + (n.vch || []).reduce((a, c) => a + tot(c), 0); sub.set(n, v); return v; };
+  const s = new Set(); let n = S.stmt.root;
+  while (n) { s.add(n); const ch = n.vch || []; n = ch.length ? ch.reduce((a, b) => tot(b) > tot(a) ? b : a) : null; }
+  return s;
+}
+function sourcesOf(n) { const t = new Set(); (function r(m) { if (m.cat === 'READ' && m.table) t.add(m.table); m.children.forEach(r); })(n); return [...t]; }
+
+// ============================================================ filters
+function computeMatches() {
+  const st = S.stmt, q = S.search.trim().toLowerCase();
+  if (!q && !S.filters.size && !S.table) { S.matches = null; return; }
+  const idQ = /^#?(\d+)$/.exec(q), m = new Set();
+  for (const n of st.nodes) {
+    if (n.synthetic) continue;
+    if (S.table && n.table !== S.table) continue;
+    if (S.filters.size && ![...S.filters].some(f => n.flags.has(f))) continue;
+    if (q) {
+      if (idQ) { if (n.id !== +idQ[1]) continue; }
+      else if (![n.title, n.sub, n.physical, n.logical, n.object, ...n.props.map(p => p[1]), ...n.output, ...n.warnings.map(w => w.label + ' ' + w.detail)].join('\n').toLowerCase().includes(q)) continue;
+    }
+    m.add(n);
+  }
+  S.matches = m;
+}
+function revealHidden(nodes) {
+  let changed = false;
+  for (const n of nodes) {
+    for (let p = n.parent; p; p = p.parent) if (p.collapsed) { p.collapsed = false; changed = true; }
+    if (hideable(n)) { S.simplify = false; $('#btnSimple').classList.remove('on'); changed = true; }
+  }
+  return changed;
+}
+
+// ============================================================ render: diagram
+function renderAll() { computeMatches(); if (S.matches && revealHidden(S.matches)) layout(); renderDiagram(); renderLeft(); renderLegend(); drawMini(); }
+function renderDiagram() {
+  const st = S.stmt, vis = st.visible, M = S.matches, F = S.focus;
+  st.metricMax = Math.max(1e-9, ...st.nodes.map(metricOf));
+  const dim = n => (F && !F.has(n)) || (!F && M && !M.has(n));
+  let e = '', lb = '';
+  for (const n of vis) for (const c of n.vch) {
+    const rows = edgeRows(c), w = 1.5 + 9 * Math.log10(1 + rows) / Math.log10(1 + st.maxRows);
+    const x1 = c.x + W / 2, y1 = c.y + H, x2 = n.x + W / 2, y2 = n.y - 4, dy = Math.max(30, (y2 - y1) / 2);
+    const inF = F && F.has(c) && F.has(n), isDim = F ? !inF : (dim(c) && dim(n));
+    const cls = (inF ? ' flow' : '') + (isDim ? ' dim' : '');
+    e += `<path class="edge${cls}" data-edge="${c.key}" d="M${x1},${y1} C${x1},${y1 + dy} ${x2},${y2 - dy} ${x2},${y2}" stroke-width="${w.toFixed(2)}" marker-end="url(#${inF ? 'arrowFlow' : 'arrow'})"></path>`;
+    const off = c.flags.has('estoff'), label = fmtC(rows) + ' rows' + (off ? (c.estRatio > 1 ? ' ▲' : ' ▼') : '');
+    const tw = textW(label, '600 10.5px Segoe UI') + 12, ly = y1 + 17;
+    lb += `<g class="elab${off ? ' off' : ''}${isDim ? ' dim' : ''}" data-edge="${c.key}"><rect x="${x1 - tw / 2}" y="${ly - 12}" width="${tw}" height="17" rx="8.5"></rect><text x="${x1}" y="${ly + 1}" text-anchor="middle">${esc(label)}</text></g>`;
+  }
+  $('#edges').innerHTML = e; $('#elabs').innerHTML = lb;
+  const FT = '600 13.5px Segoe UI', FS = '11.5px Segoe UI';
+  let s = '';
+  for (const n of vis) {
+    const t = metricOf(n) / st.metricMax, col = n.synthetic ? 'var(--axis)' : heat(t);
+    const cls = 'node' + (dim(n) ? ' dim' : '') + (M && M.has(n) ? ' match' : '') + (S.sel === n ? ' sel' : '');
+    s += `<g class="${cls}" data-key="${n.key}" transform="translate(${n.x},${n.y})" style="--heat:${col}">`;
+    s += `<rect class="nc" width="${W}" height="${H}" rx="10"></rect>`;
+    if (!n.synthetic && t > 0) s += `<path d="M12,1.5 H${12 + Math.max(2, (W - 24) * Math.min(1, t))}" stroke="${col}" stroke-width="4" stroke-linecap="round"></path>`;
+    const mt = n.synthetic ? '' : metricText(n), mtW = mt ? textW(mt, '700 18px Segoe UI') + 8 : 0;
+    s += `<text class="t-cat" x="12" y="20">${esc(n.cat)}${n.synthetic ? '' : ' · #' + n.id}${n.parallel ? ' · PARALLEL' : ''}</text>`;
+    s += `<text class="t-title" x="12" y="40">${esc(fit(n.title, FT, W - 24 - mtW))}</text>`;
+    if (n.synthetic) {
+      const r = st.times.ElapsedTime ? `${fmtMs(+st.times.ElapsedTime)} elapsed · ${fmtMs(+st.times.CpuTime)} CPU` : `Estimated cost ${fmtCost(st.cost)}`;
+      s += `<text class="t-sub" x="12" y="58">${esc(r)}</text>`;
+      s += `<text class="t-sub" x="12" y="73">${esc(fmtC(edgeRows(st.root.children[0])))} rows returned</text>`;
+    } else {
+      s += `<text class="t-share" x="${W - 12}" y="41" text-anchor="end">${esc(mt)}</text>`;
+      s += `<text class="t-sub" x="12" y="58">${esc(fit(n.sub || n.logical, FS, W - 24))}</text>`;
+      const bits = [];
+      if (n.runtime && n.runtime.elapsed != null) bits.push(st.useTime ? `${fmtMs(n.ownTime)} own` : fmtMs(n.runtime.elapsed));
+      const rr = rowsRead(n); if (n.cat === 'READ' && rr != null && Math.round(rr) !== Math.round(edgeRows(n))) bits.push(`read ${fmtC(rr)}`);
+      if (n.runtime && n.estExecs > 1.0001) bits.push(`ran ${fmtC(n.runtime.execs)}×`);
+      else if (!n.runtime && n.estExecs > 1.0001) bits.push(`runs ~${fmtC(n.estExecs)}×`);
+      s += `<text class="t-time" x="12" y="73">${esc(fit(bits.join(' · '), FS, W - 24))}</text>`;
+    }
+    s += `<text class="t-big" x="12" y="${H / 2 - 2}">${esc(fit(n.title, '600 24px Segoe UI', W - 24))}</text>`;
+    s += `<text class="t-big2" x="12" y="${H / 2 + 28}">${esc(mt)}${n.warnings.length ? '  ⚠' + n.warnings.length : ''}</text>`;
+    const seen = new Set(), pills = [];
+    for (const w of [...n.warnings].sort((a, b) => lvl(a) - lvl(b))) { const k = w.flag || w.label; if (!seen.has(k)) { seen.add(k); pills.push(w); } }
+    let bx = W - 4;
+    pills.slice(0, 3).forEach(w => {
+      const label = badgeText(w), tw = textW(label, '600 10px Segoe UI') + 12; if (bx - tw < 8) return; bx -= tw;
+      s += `<g class="badge"><rect x="${bx}" y="-10" width="${tw}" height="17" rx="8.5" fill="var(--${w.level})"></rect><text x="${bx + 6}" y="2.5" fill="${w.level === 'critical' ? '#fff' : '#0b0b0b'}">${esc(label)}</text></g>`;
+      bx -= 4;
+    });
+    if (n.vch.length || n.collapsed) {
+      s += `<g class="tog" data-tog="${n.key}"><circle cx="${W / 2}" cy="-1" r="8"></circle><text x="${W / 2}" y="3" text-anchor="middle">${n.collapsed ? '+' : '−'}</text></g>`;
+      if (n.collapsed) s += `<text class="t-sub" x="${W / 2 + 14}" y="3">${descCount(n)} steps hidden</text>`;
+    }
+    s += '</g>';
+  }
+  $('#nodes').innerHTML = s;
+  applyView();
+}
+const lvl = w => ({ critical: 0, serious: 1, warning: 2 }[w.level] ?? 3);
+function badgeText(w) {
+  const ic = w.level === 'critical' ? '✖ ' : w.level === 'serious' ? '▲ ' : '! ';
+  if (w.flag === 'estoff') return ic + (/more/.test(w.label) ? 'Estimate low ' : 'Estimate high ') + w.label.split(' ')[0];
+  return ic + ({ spill:'Spill', nojoin:'No join predicate', convert:'Conversion', nostats:'No statistics', memgrant:'Memory' }[w.flag] || w.label);
+}
+const tagOf = w => badgeText(w).slice(2).replace(/ \d[\d,.]*×$/, '');
+
+// ============================================================ insights panel
+function insightsFor(st) {
+  const out = [], u = unit();
+  for (const n of st.nodes) {
+    if (n.synthetic) continue;
+    if (n.flags.has('scan') && n.table) {
+      const rr = rowsRead(n) ?? n.tableCard, outRows = edgeRows(n);
+      if (rr != null && rr >= 5000 && (n.share >= 5 || outRows / Math.max(rr, 1) < 0.2)) {
+        const mi = st.missing.find(m => unb(m.table) === n.table);
+        out.push({ n, level: n.share >= 25 ? 'serious' : 'warning', tag: 'Scan', title: `Scans ${n.table}`,
+          text: `Reads ${fmtN(Math.round(rr))} rows to return ${fmtN(Math.round(outRows))}` + (n.share >= 1 ? ` · ${fmtPct(n.share)} of the ${u}.` : '.'),
+          hint: mi ? 'There is a suggested index for this table below.' : outRows / Math.max(rr, 1) < 0.2 ? 'Most rows are thrown away: an index on the filtered or joined columns could make this a seek.' : 'Reading the whole table can be fine when most rows are needed.' });
+      }
+    }
+    if (n.flags.has('lookup')) {
+      const ex = n.runtime ? n.runtime.execs : n.estExecs;
+      out.push({ n, level: ex > 1000 ? 'serious' : 'warning', tag: 'Lookup', title: `Looks up ${n.table} row by row`,
+        text: `Runs ${fmtN(Math.round(ex))} times to fetch columns the index doesn't have.`, hint: 'Adding those columns to the index with INCLUDE removes the lookup.' });
+    }
+    for (const w of n.warnings) {
+      const hint = { spill: 'It ran out of its memory grant and used tempdb on disk, which is slow. Usually caused by row estimates that were too low.',
+        estoff: 'Wrong estimates lead to poor join choices and memory grants. Check statistics and the conditions feeding this step.',
+        convert: 'If the column is indexed, the conversion stops a seek. Make the parameter or variable type match the column.',
+        nojoin: 'Check the join conditions: this usually means a missing ON clause.', nostats: 'Create or update statistics on these columns.',
+        memgrant: 'The memory grant did not fit what the query used.' }[w.flag] || '';
+      out.push({ n, level: w.level, tag: tagOf(w), title: `${n.title}: ${w.label.charAt(0).toLowerCase() + w.label.slice(1)}`, text: w.detail, hint });
+    }
+  }
+  for (const w of st.warnings) out.push({ n: null, level: w.level, tag: tagOf(w), title: w.label, text: w.detail, hint: '' });
+  return out.sort((a, b) => lvl(a) - lvl(b) || ((b.n && b.n.share) || 0) - ((a.n && a.n.share) || 0));
+}
+function tablesFor(st) {
+  const m = new Map();
+  for (const n of st.nodes) {
+    if (n.cat !== 'READ' || !n.table) continue;
+    const t = m.get(n.table) || { name: n.table, full: n.objFull, acc: {}, rows: 0, share: 0 };
+    const k = n.flags.has('lookup') ? 'lookup' : n.flags.has('scan') ? 'scan' : /Seek/.test(n.physical) ? 'seek' : 'read';
+    t.acc[k] = (t.acc[k] || 0) + 1; t.rows += rowsRead(n) ?? edgeRows(n); t.share += n.share || 0;
+    m.set(n.table, t);
+  }
+  return [...m.values()].sort((a, b) => b.share - a.share);
+}
+function renderLeft() {
+  const st = S.stmt, P = S.plan; if (!st) return;
+  let h = '';
+  const dop = +st.qpAttrs.DegreeOfParallelism > 1 ? st.qpAttrs.DegreeOfParallelism + ' threads' : 'serial';
+  const tiles = st.times.ElapsedTime
+    ? [[fmtMs(+st.times.ElapsedTime), 'elapsed'], [fmtMs(+st.times.CpuTime), 'CPU'], [dop, 'parallelism'], [st.mem.MaxUsedMemory != null ? `${fmtKB(+st.mem.MaxUsedMemory)} / ${fmtKB(+st.mem.GrantedMemory)}` : fmtKB(+st.mem.GrantedMemory), 'memory used / granted']]
+    : [[fmtCost(st.cost), 'estimated cost'], [fmtC(st.estRows), 'estimated rows'], [dop, 'parallelism'], [fmtKB(+st.mem.GrantedMemory), 'memory grant']];
+  h += `<div class="card"><h2><span class="grow">Query ${st.idx + 1}${P.statements.length > 1 ? ` <span class="sub">of ${P.statements.length}</span>` : ''}</span><button class="small" data-copy="stmt" title="Copy the query text">Copy</button></h2>`;
+  h += `<pre class="sql${S.fullSql ? ' full' : ''}" id="sqlText" title="Click to expand">${esc(st.text || '(no statement text)')}</pre>`;
+  h += `<div class="tiles">${tiles.map(([v, k]) => `<div class="tile" title="${esc(v)} ${esc(k)}"><div class="v">${esc(v)}</div><div class="k">${esc(k)}</div></div>`).join('')}</div>`;
+  if (st.waits.length) h += `<div class="small" style="margin-top:6px">Waited most on ${st.waits.slice(0, 3).map(w => `${esc(w.WaitType)} (${fmtMs(+w.WaitTimeMs)})`).join(', ')}.</div>`;
+  const diff = st.params.filter(p => p.runtime != null && p.compiled != null && p.runtime !== p.compiled);
+  if (diff.length) h += `<div class="small" style="margin-top:4px">The plan was built for different parameter values than this run used: ${diff.map(p => `${esc(p.name)} ${esc(p.compiled)} → ${esc(p.runtime)}`).join(', ')}.</div>`;
+  h += '</div>';
+  if (P.statements.length > 1) {
+    const by = P.actual ? 'batchTimePct' : 'batchPct';
+    h += `<div class="card"><h2>Queries in this batch <span class="sub">share of ${P.actual ? 'elapsed time' : 'estimated cost'}</span></h2>`;
+    h += P.statements.map(s => `<div class="qrow${s === st ? ' on' : ''}" data-stmt="${s.idx}"><b>${s.idx + 1}</b><span class="tx">${esc(s.text.replace(/\s+/g, ' '))}</span><span style="text-align:right;font-weight:600">${fmtPct(s[by])}</span></div>`).join('');
+    h += '</div>';
+  }
+  const top = st.nodes.filter(n => !n.synthetic && metricOf(n) > 0).sort((a, b) => metricOf(b) - metricOf(a)).slice(0, 6);
+  const mx = Math.max(1e-9, ...top.map(metricOf));
+  h += `<div class="card"><h2><span class="grow">${S.colorBy === 'share' ? `Where the ${unit()} goes` : 'Top steps by ' + esc(metricLabel())}</span><a href="#" id="hotLink" class="small">${S.focusName === 'hot' ? 'clear path' : 'show the path'}</a></h2><div class="bars">`;
+  for (const n of top) h += `<div class="b${S.sel === n ? ' sel' : ''}" data-key="${n.key}"><span class="nm">${esc(n.title)} <span>${esc(n.sub ? '· ' + n.sub : '')}</span></span><span class="pc">${esc(metricText(n))}</span><span class="track"><span class="fill" style="display:block;width:${(metricOf(n) / mx * 100).toFixed(1)}%;background:${heat(metricOf(n) / st.metricMax)}"></span></span></div>`;
+  if (!top.length) h += '<div class="small">Nothing to rank.</div>';
+  if (st.useTime && S.colorBy === 'share') h += `<div class="small" style="margin-top:4px">Time per step is approximate: SQL Server reports each step's time including its inputs, and the viewer subtracts them.</div>`;
+  h += '</div></div>';
+  const ins = S.insights = insightsFor(st);
+  h += `<div class="card"><h2>Things to look at <span class="sub">${ins.length || 'nothing stands out'}</span></h2>`;
+  h += ins.slice(0, 12).map((x, i) => `<div class="issue" data-ins="${i}"><span class="pill ${x.level}">${esc(x.tag)}</span><span class="t">${esc(x.title)}</span><span class="d">${esc(x.text)}</span>${x.hint ? `<span class="h">${esc(x.hint)}</span>` : ''}</div>`).join('');
+  h += '</div>';
+  const tbls = tablesFor(st);
+  if (tbls.length) {
+    h += `<div class="card"><h2><span class="grow">Where the data comes from</span><span class="sub">${tbls.length} table${tbls.length > 1 ? 's' : ''}</span></h2>`;
+    h += tbls.map(t => `<div class="tbl${S.table === t.name ? ' on' : ''}" data-table="${esc(t.name)}" title="${esc(t.full || t.name)}"><span class="n">${esc(t.name)}</span><span class="small">${fmtC(t.rows)} rows read${t.share >= 1 ? ' · ' + fmtPct(t.share) : ''}</span><span class="a">${Object.entries(t.acc).map(([k, v]) => `<span class="acc ${k}">${v > 1 ? v + '× ' : ''}${k}</span>`).join('')}</span></div>`).join('');
+    h += '</div>';
+  }
+  if (st.missing.length) {
+    h += `<div class="card"><h2>Suggested indexes <span class="sub">from SQL Server</span></h2>`;
+    st.missing.forEach((m, i) => { h += `<div class="mi"><div class="row"><span style="flex:1"><b>${esc(unb(m.table))}</b> <span class="small">estimated ${m.impact != null ? Math.round(m.impact) + '%' : '?'} improvement</span></span><button class="small" data-copy="mi${i}">Copy</button></div><pre>${esc(missingScript(m))}</pre></div>`; });
+    h += `<div class="small" style="margin-top:6px">Check them against the table's existing indexes before creating any.</div></div>`;
+  }
+  const counts = {}; for (const n of st.nodes) for (const f of n.flags) counts[f] = (counts[f] || 0) + 1;
+  h += `<div class="card"><h2>Find</h2><div class="row"><input type="search" id="q" placeholder="Table, column, condition or #step" value="${esc(S.search)}"><button id="prevM" title="Previous match (Shift+Enter)">↑</button><button id="nextM" title="Next match (Enter)">↓</button></div>`;
+  h += `<div class="chips">${FILTERS.filter(([k]) => counts[k] || S.filters.has(k)).map(([k, l]) => `<span class="chip" role="button" tabindex="0" data-f="${k}" aria-pressed="${S.filters.has(k)}">${esc(l)}<span class="n">${counts[k] || 0}</span></span>`).join('')}</div>`;
+  if (S.matches) h += `<div class="small" style="margin-top:6px">${S.matches.size} of ${st.nodes.length - 1} steps match. <a href="#" id="clearF">Clear</a></div>`;
+  h += '</div>';
+  h += `<div class="small" style="padding:0 4px 8px">Drag to pan · wheel to zoom · click a step to trace where its rows come from and go · double-click to zoom into it · <kbd>F</kbd> fit · <kbd>H</kbd> slowest path · <kbd>/</kbd> find · arrows move · <kbd>Esc</kbd> clears.</div>`;
+  const left = $('#left'), sc = left.scrollTop; left.innerHTML = h; left.scrollTop = sc;
+}
+function missingScript(m) {
+  const cols = [...m.eq, ...m.ineq], clean = s => unb(s).replace(/[^\w]/g, '');
+  const name = ('IX_' + clean(m.table) + '_' + cols.map(clean).join('_')).slice(0, 120);
+  const target = unb(m.table).startsWith('#') ? unb(m.table) : [m.db, m.schema, m.table].filter(Boolean).join('.');
+  return `CREATE NONCLUSTERED INDEX [${name}]\nON ${target} (${cols.join(', ')})` + (m.inc.length ? `\nINCLUDE (${m.inc.join(', ')})` : '') + ';';
+}
+function renderLegend() {
+  const r = ramp();
+  $('#legend').innerHTML = `<span>Colour &amp; bar: ${esc(metricLabel())} <span>low</span><span class="ramp" style="background:linear-gradient(90deg,${r.join(',')})"></span><span>high</span></span><span>Rows flow down from the tables · line width = ${S.plan.actual ? 'actual' : 'estimated'} rows</span>`;
+}
+
+// ============================================================ details panel
+function summary(n) {
+  const rows = Math.round(edgeRows(n)), rr = rowsRead(n), about = n.runtime ? '' : 'about ';
+  const ins = n.vch && n.vch.length ? Math.round(n.vch.map(edgeRows).reduce((a, b) => a + b, 0)) : null;
+  const execs = n.runtime ? n.runtime.execs : n.estExecs;
+  if (n.cat === 'READ') return `Returns ${about}${fmtN(rows)} rows` + (rr != null && Math.round(rr) !== rows ? ` after reading ${fmtN(Math.round(rr))}` : '') + (n.estExecs > 1.0001 ? `, over ${fmtN(Math.round(execs))} executions` : '') + '.';
+  if (n.cat === 'JOIN') return `Combines rows from ${n.vch.map(c => sourcesOf(c).join(' + ') || c.title).join(' with ')} into ${about}${fmtN(rows)} rows.`;
+  if (ins != null) return `Takes ${about}${fmtN(ins)} rows in and passes ${about}${fmtN(rows)} on.`;
+  return `${about}${fmtN(rows)} rows out.`;
+}
+function showDetails(n) {
+  const r = $('#right'); r.classList.add('open');
+  if (n.synthetic) { r.innerHTML = `<div class="sec"><h3><span class="grow">Result</span><button data-close>✕</button></h3><p class="lead">What the query returns. Everything above it feeds into it.</p></div>`; return; }
+  let h = `<div class="sec"><h3><span class="grow">${esc(n.cat)} · step #${n.id}</span><button data-close title="Close (Esc)">✕</button></h3><div style="font-size:17px;font-weight:600">${esc(n.title)}</div>`;
+  if (n.sub) h += `<div class="small">${esc(n.sub)}</div>`;
+  h += `<p class="lead">${esc(summary(n))}</p>`;
+  h += `<div class="tiles" style="grid-template-columns:repeat(3,1fr)">` +
+    `<div class="tile"><div class="v">${fmtPct(n.share)}</div><div class="k">of the ${unit()}</div></div>` +
+    (n.runtime && n.runtime.elapsed != null ? `<div class="tile"><div class="v">${fmtMs(n.ownTime)}</div><div class="k">own time (approx.)</div></div>` : `<div class="tile"><div class="v">${fmtCost(n.ownCost)}</div><div class="k">estimated cost</div></div>`) +
+    (n.runtime && n.runtime.reads != null ? `<div class="tile"><div class="v">${fmtC(n.runtime.reads)}</div><div class="k">logical reads</div></div>` : `<div class="tile"><div class="v">${fmtC(edgeRows(n))}</div><div class="k">rows out</div></div>`) + `</div>`;
+  if (n.warnings.length) h += '<div style="margin-top:8px">' + n.warnings.slice().sort((a, b) => lvl(a) - lvl(b)).map(w => `<div class="issue" style="cursor:default;padding:4px 0"><span class="pill ${w.level}">${esc(tagOf(w))}</span><span class="t">${esc(w.label)}</span><span class="d">${esc(w.detail)}</span></div>`).join('') + '</div>';
+  h += '</div>';
+  if (n.vch.length) h += `<div class="sec"><h3>Its rows come from</h3><ol class="path">${n.vch.map(c => `<li data-key="${c.key}">${esc(c.title)} <span class="small">· ${fmtC(edgeRows(c))} rows${c.cat !== 'READ' && sourcesOf(c).length ? ' · from ' + esc(sourcesOf(c).join(', ')) : ''}</span></li>`).join('')}</ol></div>`;
+  else if (n.table) h += `<div class="sec"><h3>Reads from</h3><div>${esc(n.objFull || n.table)}${n.index ? ` <span class="small">· index ${esc(n.index)}</span>` : ''}</div></div>`;
+  const down = []; for (let p = n.vparent; p; p = p.vparent) down.push(p);
+  if (down.length) h += `<div class="sec"><h3>Then goes to</h3><ol class="path">${down.map(p => `<li data-key="${p.key}">${esc(p.title)}${p.synthetic ? '' : ` <span class="small">· ${fmtC(edgeRows(p))} rows</span>`}</li>`).join('')}</ol></div>`;
+  const hid = hiddenBetween(n); if (hid.length && S.simplify) h += `<div class="sec small">Hidden in the simplified view between this step and the next: ${hid.map(x => esc(x.title)).join(', ')}.</div>`;
+  const rows = [['Estimated rows', fmtN(Math.round((n.estRows || 0) * n.estExecs))]];
+  if (n.runtime) rows.push(['Actual rows', fmtN(n.runtime.rows)]);
+  const rr = rowsRead(n); if (rr != null) rows.push([n.runtime ? 'Rows read' : 'Estimated rows read', fmtN(Math.round(rr))]);
+  if (n.runtime) rows.push(['Executions', fmtN(n.runtime.execs) + (n.parallel && n.estExecs <= 1.0001 ? ' (one per thread)' : '')]); else if (n.estExecs > 1.0001) rows.push(['Estimated executions', fmtN(Math.round(n.estExecs))]);
+  if (n.runtime && n.runtime.elapsed != null) rows.push(['Time incl. its inputs', fmtMs(n.runtime.elapsed)], ['CPU', fmtMs(n.runtime.cpu)]);
+  if (n.runtime && n.runtime.physReads) rows.push(['Physical reads', fmtN(n.runtime.physReads)]);
+  rows.push(['Estimated cost', `${fmtCost(n.ownCost)} (${fmtPct(n.pct)})`], ['Row size', n.avgRowSize ? n.avgRowSize + ' bytes' : '–'], ['Mode', (n.runtime && n.runtime.mode) || n.mode]);
+  h += `<div class="sec"><h3>Numbers</h3><dl class="kv">${rows.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join('')}</dl></div>`;
+  if (n.props.length) h += `<div class="sec"><h3>Conditions &amp; keys</h3>${n.props.map(([k, v]) => `<div class="prop"><div class="k">${esc(k)}</div><pre>${esc(v)}</pre></div>`).join('')}</div>`;
+  h += `<div class="sec"><details><summary>Technical details: SQL Server operator “${esc(n.physical)}${n.logical && n.logical !== n.physical ? ' / ' + esc(n.logical) : ''}”</summary>`;
+  if (n.runtime && n.runtime.threads.length > 1) h += `<table class="th" style="margin-top:6px"><tr><th>Thread</th><th>Rows</th><th>Execs</th><th>ms</th><th>Reads</th></tr>${n.runtime.threads.map(t => `<tr><td>${esc(t.Thread)}</td><td>${fmtN(t.ActualRows)}</td><td>${fmtN(t.ActualExecutions)}</td><td>${fmtN(t.ActualElapsedms)}</td><td>${fmtN(t.ActualLogicalReads)}</td></tr>`).join('')}</table>`;
+  if (n.output.length) h += `<div class="prop"><div class="k">Output columns (${n.output.length})</div><pre>${esc(n.output.join('\n'))}</pre></div>`;
+  const all = Object.assign({}, n.relAttrs, n.opAttrs);
+  h += `<dl class="kv" style="margin-top:6px">${Object.entries(all).map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join('')}</dl></details></div>`;
+  r.innerHTML = h;
+}
+function closeDetails() { $('#right').classList.remove('open'); $('#right').innerHTML = ''; }
+
+// ============================================================ selection, focus, navigation
+function select(n, center) {
+  S.sel = n || null;
+  if (!n) { if (S.focusName === 'sel') { S.focus = null; S.focusName = ''; } closeDetails(); renderDiagram(); renderLeft(); drawMini(); return; }
+  if (!S.stmt.visible.includes(n)) { for (let p = n.parent; p; p = p.parent) p.collapsed = false; if (hideable(n)) { S.simplify = false; $('#btnSimple').classList.remove('on'); } layout(); }
+  S.focus = lineage(n); S.focusName = 'sel'; $('#btnHot').classList.remove('on');
+  renderDiagram(); renderLeft(); drawMini(); showDetails(n);
+  if (center) centerOn(n);
+  else requestAnimationFrame(() => { const r = $('#svg').getBoundingClientRect(), v = S.view, x = v.x + n.x * v.k, y = v.y + n.y * v.k;
+    if (x < 0 || y < 0 || x + W * v.k > r.width || y + H * v.k > r.height) centerOn(n); });
+}
+function toggleHot() {
+  if (S.focusName === 'hot') { S.focus = null; S.focusName = ''; }
+  else { S.sel = null; closeDetails(); S.focus = hotPath(); S.focusName = 'hot'; }
+  $('#btnHot').classList.toggle('on', S.focusName === 'hot');
+  renderDiagram(); renderLeft(); drawMini();
+  if (S.focusName === 'hot') fitBox(boxOf([...S.focus]), true, 1);
+}
+function stepMatch(dir) {
+  const list = S.matches ? [...S.matches] : []; if (!list.length) return;
+  list.sort((a, b) => a.y - b.y || a.x - b.x);
+  let i = list.indexOf(S.sel); i = i < 0 ? (dir > 0 ? 0 : list.length - 1) : (i + dir + list.length) % list.length;
+  select(list[i], true);
+}
+function navKey(k) {
+  const n = S.sel; if (!n) { select(S.stmt.root, true); return; }
+  let t = null;
+  if (k === 'ArrowDown') t = n.vparent;
+  else if (k === 'ArrowUp') t = n.vch[0];
+  else if (n.vparent) { const sib = n.vparent.vch, i = sib.indexOf(n); t = sib[i + (k === 'ArrowRight' ? 1 : -1)]; }
+  if (t) select(t, true);
+}
+
+// ============================================================ view (pan / zoom)
+function applyView() {
+  const v = S.view, svg = $('#svg');
+  $('#vp').setAttribute('transform', `translate(${v.x},${v.y}) scale(${v.k})`);
+  svg.classList.toggle('lod1', v.k < 0.55 && v.k >= 0.25);
+  svg.classList.toggle('lod2', v.k < 0.25);
+  $('#zPct').textContent = Math.round(v.k * 100) + '%';
+  drawMiniView();
+}
+let anim = 0;
+function animateTo(t, ms = 280) {
+  cancelAnimationFrame(anim);
+  const f = { ...S.view }, t0 = performance.now();
+  const step = now => { const p = Math.min(1, (now - t0) / ms), e = 1 - Math.pow(1 - p, 3);
+    S.view = { k: f.k + (t.k - f.k) * e, x: f.x + (t.x - f.x) * e, y: f.y + (t.y - f.y) * e }; applyView(); if (p < 1) anim = requestAnimationFrame(step); };
+  anim = requestAnimationFrame(step);
+}
+function fitBox(b, animate, maxK = 1.1) {
+  const r = $('#svg').getBoundingClientRect(); if (!r.width) return;
+  const k = Math.max(0.03, Math.min(maxK, (r.width - 40) / b.w, (r.height - 60) / b.h));
+  const t = { k, x: (r.width - b.w * k) / 2 - b.x * k, y: Math.max(40, (r.height - b.h * k) / 2) - b.y * k };
+  animate ? animateTo(t) : (S.view = t, applyView());
+}
+function fitView(animate = true) { if (S.stmt) fitBox(S.stmt.bounds, animate); }
+function centerOn(n) { const r = $('#svg').getBoundingClientRect(), k = Math.max(S.view.k, 0.75); animateTo({ k, x: r.width / 2 - (n.x + W / 2) * k, y: r.height / 2 - (n.y + H / 2) * k }); }
+function zoomAt(f, cx, cy) { const v = S.view, k = Math.max(0.03, Math.min(4, v.k * f)); S.view = { k, x: cx - (cx - v.x) * k / v.k, y: cy - (cy - v.y) * k / v.k }; applyView(); }
+function boxOf(nodes) {
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  for (const m of nodes) { if (!S.stmt.visible.includes(m)) continue; x0 = Math.min(x0, m.x); y0 = Math.min(y0, m.y); x1 = Math.max(x1, m.x + W); y1 = Math.max(y1, m.y + H); }
+  return { x: x0 - 30, y: y0 - 40, w: x1 - x0 + 60, h: y1 - y0 + 80 };
+}
+
+// ============================================================ minimap
+function miniGeom() { const c = $('#mini'), b = S.stmt.bounds, s = Math.min((c.width - 8) / b.w, (c.height - 8) / b.h); return { c, s, ox: (c.width - b.w * s) / 2 - b.x * s, oy: (c.height - b.h * s) / 2 - b.y * s }; }
+let miniBase = null;
+function drawMini() {
+  if (!S.stmt) return;
+  const c = $('#mini'), dpr = window.devicePixelRatio || 1; c.width = 200 * dpr; c.height = 130 * dpr;
+  const off = document.createElement('canvas'); off.width = c.width; off.height = c.height;
+  const ctx = off.getContext('2d'), g = miniGeom(), st = S.stmt, cs = getComputedStyle(document.documentElement);
+  ctx.fillStyle = cs.getPropertyValue('--surface'); ctx.fillRect(0, 0, c.width, c.height);
+  for (const n of st.visible) {
+    const out = (S.focus && !S.focus.has(n)) || (!S.focus && S.matches && !S.matches.has(n));
+    ctx.globalAlpha = out ? 0.25 : 1;
+    ctx.fillStyle = S.matches && S.matches.has(n) ? cs.getPropertyValue('--accent') : n.synthetic ? cs.getPropertyValue('--axis') : heat(metricOf(n) / st.metricMax);
+    ctx.fillRect(g.ox + n.x * g.s, g.oy + n.y * g.s, Math.max(1.5, W * g.s), Math.max(1.5, H * g.s));
+  }
+  miniBase = off; drawMiniView();
+}
+function drawMiniView() {
+  if (!miniBase || !S.stmt) return;
+  const g = miniGeom(), ctx = g.c.getContext('2d'), r = $('#svg').getBoundingClientRect(), v = S.view;
+  ctx.globalAlpha = 1; ctx.drawImage(miniBase, 0, 0);
+  ctx.strokeStyle = getComputedStyle(document.documentElement).getPropertyValue('--ink'); ctx.lineWidth = 1.5 * (window.devicePixelRatio || 1);
+  ctx.strokeRect(g.ox + (-v.x / v.k) * g.s, g.oy + (-v.y / v.k) * g.s, (r.width / v.k) * g.s, (r.height / v.k) * g.s);
+}
+function miniNav(e) {
+  const c = $('#mini'), rc = c.getBoundingClientRect(), dpr = c.width / rc.width, g = miniGeom();
+  const wx = ((e.clientX - rc.left) * dpr - g.ox) / g.s, wy = ((e.clientY - rc.top) * dpr - g.oy) / g.s, r = $('#svg').getBoundingClientRect(), k = S.view.k;
+  S.view = { k, x: r.width / 2 - wx * k, y: r.height / 2 - wy * k }; applyView();
+}
+
+// ============================================================ tooltip
+function showTip(e, html) { const t = $('#tip'); t.innerHTML = html; t.style.display = 'block'; const w = t.offsetWidth, h = t.offsetHeight; t.style.left = Math.min(innerWidth - w - 8, e.clientX + 14) + 'px'; t.style.top = Math.min(innerHeight - h - 8, e.clientY + 14) + 'px'; }
+function hideTip() { $('#tip').style.display = 'none'; }
+function nodeTip(n) {
+  if (n.synthetic) return '<b>Result</b><br>What the query returns.';
+  let h = `<b>${esc(n.title)}</b>${n.sub ? ` <span class="small">${esc(n.sub)}</span>` : ''}<br>${esc(summary(n))}<br>${fmtPct(n.share)} of the ${unit()}` + (n.runtime && n.runtime.elapsed != null ? ` · about ${fmtMs(n.ownTime)} own time` : '');
+  for (const w of n.warnings) h += `<br><span class="pill ${w.level}">${esc(tagOf(w))}</span> ${esc(w.label)}`;
+  return h + '<br><span class="small">Click to trace its rows.</span>';
+}
+function edgeTip(c) {
+  const p = c.vparent, via = hiddenBetween(c);
+  let h = `<b>${fmtN(Math.round(edgeRows(c)))} rows</b> from ${esc(c.title)} to ${esc(p ? p.title : '')}`;
+  if (c.runtime) h += `<br>Estimated ${fmtN(Math.round((c.estRows || 0) * c.estExecs))}` + (c.flags.has('estoff') ? ` <b style="color:var(--offtext)">(${esc(c.warnings.find(w => w.flag === 'estoff').label)})</b>` : '');
+  if (c.avgRowSize) h += `<br>About ${fmtKB(Math.round(edgeRows(c) * c.avgRowSize / 1024))} of data (${c.avgRowSize} bytes per row)`;
+  if (via.length && S.simplify) h += `<br><span class="small">Via ${via.map(x => esc(x.title)).join(', ')}</span>`;
+  return h;
+}
+
+// ============================================================ events
+function nodeFromEvent(e) { const g = e.target.closest && e.target.closest('[data-key]'); return g && S.stmt ? S.stmt.nodes[+g.dataset.key] : null; }
+function wire() {
+  const svg = $('#svg'); let drag = null, moved = false;
+  svg.addEventListener('pointerdown', e => { if (e.button !== 0) return; drag = { x: e.clientX, y: e.clientY, vx: S.view.x, vy: S.view.y }; moved = false; svg.setPointerCapture(e.pointerId); });
+  svg.addEventListener('pointermove', e => {
+    if (drag) { const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+      if (!moved && Math.hypot(dx, dy) > 3) { moved = true; svg.classList.add('panning'); hideTip(); }
+      if (moved) { cancelAnimationFrame(anim); S.view = { ...S.view, x: drag.vx + dx, y: drag.vy + dy }; applyView(); } return; }
+    if (!S.stmt) return;
+    const edge = e.target.closest && e.target.closest('[data-edge]');
+    if (edge) return showTip(e, edgeTip(S.stmt.nodes[+edge.dataset.edge]));
+    const n = nodeFromEvent(e); n ? showTip(e, nodeTip(n)) : hideTip();
+  });
+  svg.addEventListener('pointerleave', hideTip);
+  svg.addEventListener('pointerup', e => {
+    svg.classList.remove('panning'); const wasDrag = moved; drag = null;
+    if (wasDrag || !S.stmt) return;
+    const tog = e.target.closest && e.target.closest('[data-tog]');
+    if (tog) { const n = S.stmt.nodes[+tog.dataset.tog]; n.collapsed = !n.collapsed; layout(); if (S.sel) S.focus = lineage(S.sel); renderDiagram(); drawMini(); return; }
+    const n = nodeFromEvent(e);
+    if (n) select(n, false);
+    else if (S.focus) { S.focus = null; S.focusName = ''; $('#btnHot').classList.remove('on'); select(null); }
+  });
+  svg.addEventListener('dblclick', e => { const n = nodeFromEvent(e); if (n) fitBox(boxOf([...lineage(n)]), true, 1.2); });
+  svg.addEventListener('wheel', e => {
+    e.preventDefault(); if (!S.stmt) return; const r = svg.getBoundingClientRect();
+    if (e.shiftKey) { S.view = { ...S.view, x: S.view.x - e.deltaY }; applyView(); }
+    else zoomAt(Math.exp(-e.deltaY * (e.deltaMode ? 0.05 : 0.0015)), e.clientX - r.left, e.clientY - r.top);
+  }, { passive: false });
+  $('#zIn').onclick = () => { const r = svg.getBoundingClientRect(); zoomAt(1.25, r.width / 2, r.height / 2); };
+  $('#zOut').onclick = () => { const r = svg.getBoundingClientRect(); zoomAt(0.8, r.width / 2, r.height / 2); };
+  $('#zFit').onclick = () => fitView();
+  const mini = $('#mini'); let md = false;
+  mini.addEventListener('pointerdown', e => { md = true; mini.setPointerCapture(e.pointerId); miniNav(e); });
+  mini.addEventListener('pointermove', e => { if (md) miniNav(e); });
+  mini.addEventListener('pointerup', () => md = false);
+  const left = $('#left');
+  left.addEventListener('input', e => { if (e.target.id === 'q') { S.search = e.target.value; refreshFilter(); } });
+  left.addEventListener('keydown', e => {
+    if (e.target.id === 'q' && e.key === 'Enter') { e.preventDefault(); stepMatch(e.shiftKey ? -1 : 1); }
+    if (e.target.classList.contains('chip') && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); e.target.click(); }
+  });
+  left.addEventListener('click', e => {
+    const chip = e.target.closest('.chip');
+    if (chip) { const f = chip.dataset.f; S.filters.has(f) ? S.filters.delete(f) : S.filters.add(f); clearFocus(); refreshFilter(); return; }
+    if (e.target.id === 'clearF') { e.preventDefault(); clearFilters(); return; }
+    if (e.target.id === 'hotLink') { e.preventDefault(); toggleHot(); return; }
+    if (e.target.id === 'nextM') return stepMatch(1);
+    if (e.target.id === 'prevM') return stepMatch(-1);
+    if (e.target.id === 'sqlText') { S.fullSql = !S.fullSql; e.target.classList.toggle('full', S.fullSql); return; }
+    const cp = e.target.closest('[data-copy]');
+    if (cp) { const k = cp.dataset.copy; copyText(k === 'stmt' ? S.stmt.text : missingScript(S.stmt.missing[+k.slice(2)]), cp); return; }
+    const q = e.target.closest('[data-stmt]'); if (q) { showStatement(+q.dataset.stmt); return; }
+    const tb = e.target.closest('[data-table]');
+    if (tb) { S.table = S.table === tb.dataset.table ? null : tb.dataset.table; clearFocus(); renderAll(); if (S.matches && S.matches.size) fitBox(boxOf([...S.matches]), true, 1); return; }
+    const ins = e.target.closest('[data-ins]'); if (ins) { const x = S.insights[+ins.dataset.ins]; if (x && x.n) select(x.n, true); return; }
+    const b = e.target.closest('[data-key]'); if (b) select(S.stmt.nodes[+b.dataset.key], true);
+  });
+  $('#right').addEventListener('click', e => {
+    if (e.target.closest('[data-close]')) return select(null);
+    const li = e.target.closest('[data-key]'); if (li) select(S.stmt.nodes[+li.dataset.key], true);
+  });
+  $('#btnOpen').onclick = $('#btnOpen2').onclick = () => $('#file').click();
+  $('#file').onchange = async e => { const f = e.target.files[0]; if (f) loadText(decodeBytes(await f.arrayBuffer())); e.target.value = ''; };
+  $('#btnPaste').onclick = $('#btnPaste2').onclick = () => { $('#pasteText').value = ''; $('#pasteDlg').showModal(); $('#pasteText').focus(); };
+  $('#pasteDlg').addEventListener('close', () => { if ($('#pasteDlg').returnValue === 'ok' && $('#pasteText').value.trim()) loadText($('#pasteText').value); });
+  $('#stmtSel').onchange = e => showStatement(+e.target.value);
+  $('#colorBy').onchange = e => { S.colorBy = e.target.value; if (S.focusName === 'hot') S.focus = hotPath(); renderAll(); if (S.sel) showDetails(S.sel); };
+  $('#btnTheme').onclick = () => setTheme(S.theme === 'dark' ? 'light' : 'dark');
+  $('#btnHot').onclick = toggleHot;
+  $('#btnSimple').onclick = () => {
+    S.simplify = !S.simplify; $('#btnSimple').classList.toggle('on', S.simplify); if (!S.stmt) return;
+    layout(); if (S.sel && S.stmt.visible.includes(S.sel)) S.focus = lineage(S.sel); else if (S.focusName === 'hot') S.focus = hotPath(); else { S.sel = null; S.focus = null; S.focusName = ''; closeDetails(); }
+    renderAll(); fitView();
+  };
+  $('#btnLeft').onclick = () => { $('#main').classList.toggle('noleft'); setTimeout(() => S.stmt && applyView(), 0); };
+  document.addEventListener('paste', e => {
+    if (e.target.closest && e.target.closest('input, textarea')) return;
+    const t = e.clipboardData.getData('text'); if (t && t.includes('ShowPlanXML')) { e.preventDefault(); loadText(t); }
+    else if (t) showErr('The clipboard does not hold execution plan XML.');
+  });
+  let dd = 0;
+  addEventListener('dragenter', e => { if ([...e.dataTransfer.types].includes('Files')) { dd++; $('#dropMask').style.display = 'flex'; } });
+  addEventListener('dragleave', () => { if (--dd <= 0) { dd = 0; $('#dropMask').style.display = 'none'; } });
+  addEventListener('dragover', e => e.preventDefault());
+  addEventListener('drop', async e => { e.preventDefault(); dd = 0; $('#dropMask').style.display = 'none'; const f = e.dataTransfer.files[0]; if (f) loadText(decodeBytes(await f.arrayBuffer())); });
+  document.addEventListener('keydown', e => {
+    if (e.target.closest && e.target.closest('input, textarea, select, dialog')) { if (e.key === 'Escape' && e.target.id === 'q') e.target.blur(); return; }
+    if (!S.stmt) return; const r = svg.getBoundingClientRect();
+    if (e.key === 'f' || e.key === 'F') fitView();
+    else if (e.key === 'h' || e.key === 'H') toggleHot();
+    else if (e.key === '/') { e.preventDefault(); $('#main').classList.remove('noleft'); $('#q').focus(); $('#q').select(); }
+    else if (e.key === '+' || e.key === '=') zoomAt(1.25, r.width / 2, r.height / 2);
+    else if (e.key === '-') zoomAt(0.8, r.width / 2, r.height / 2);
+    else if (e.key.startsWith('Arrow')) { e.preventDefault(); navKey(e.key); }
+    else if (e.key === 'Escape') { if (S.sel) select(null); else if (S.focus) toggleHot(); else if (S.matches) clearFilters(); }
+  });
+  new ResizeObserver(() => { if (S.stmt) applyView(); }).observe($('#canvasWrap'));
+}
+function clearFocus() { if (S.focus) { S.focus = null; S.focusName = ''; S.sel = null; closeDetails(); $('#btnHot').classList.remove('on'); } }
+function clearFilters() { S.filters.clear(); S.search = ''; S.table = null; refreshFilter(); }
+let filterTimer = 0;
+function refreshFilter() {
+  clearTimeout(filterTimer);
+  filterTimer = setTimeout(() => {
+    const a = document.activeElement, id = a && a.id, pos = a && a.selectionStart;
+    renderAll();
+    if (id) { const el = document.getElementById(id); if (el) { el.focus(); if (pos != null && el.setSelectionRange) try { el.setSelectionRange(pos, pos); } catch (_) {} } }
+  }, 80);
+}
+async function copyText(t, btn) {
+  try { await navigator.clipboard.writeText(t); }
+  catch (_) { const ta = document.createElement('textarea'); ta.value = t; document.body.appendChild(ta); ta.select(); document.execCommand('copy'); ta.remove(); }
+  const o = btn.textContent; btn.textContent = 'Copied'; setTimeout(() => btn.textContent = o, 1200);
+}
+function setTheme(t) { S.theme = t; document.documentElement.dataset.theme = t; if (S.stmt) { renderDiagram(); renderLeft(); renderLegend(); drawMini(); } }
+let errTimer = 0;
+function showErr(m) { const e = $('#err'); e.textContent = m; e.style.display = 'block'; clearTimeout(errTimer); errTimer = setTimeout(hideErr, 7000); }
+function hideErr() { $('#err').style.display = 'none'; }
+window.addEventListener('error', e => showErr('Script error: ' + e.message));
+
+// ============================================================ start
+const qs = new URLSearchParams(location.search);
+setTheme(qs.get('theme') === 'dark' || qs.get('theme') === 'light' ? qs.get('theme') : matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+wire();
+// Host bridge (DaffyResults in SSMS): the extension posts { plan, theme, result, results } or { theme }.
+if (window.chrome && window.chrome.webview) {
+  window.chrome.webview.addEventListener('message', e => {
+    const d = e.data; if (!d) return;
+    if (d.theme) setTheme(d.theme);
+    if (typeof d === 'string') loadText(d); else if (d.plan) loadText(d.plan, +d.result || 0, +d.results || 0);
+  });
+  window.chrome.webview.postMessage({ ready: true });
+}
+const embedded = $('#embedded-plan').textContent.trim();
+if (embedded) {
+  loadText(embedded);
+  // optional start-up state for testing, e.g. ?stmt=0&find=orders&filter=scan&sel=4&hot=1
+  if (S.plan && qs.has('stmt')) showStatement(+qs.get('stmt'));
+  if (S.plan && (qs.has('find') || qs.has('filter'))) { S.search = qs.get('find') || ''; (qs.get('filter') || '').split(',').filter(Boolean).forEach(f => S.filters.add(f)); renderAll(); }
+  if (S.plan && qs.has('sel')) { const n = S.stmt.nodes.find(m => m.id === +qs.get('sel')); if (n) select(n, false); }
+  if (S.plan && qs.has('hot')) toggleHot();
+}
+</script>
+</body>
+</html>
