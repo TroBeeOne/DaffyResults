@@ -557,7 +557,7 @@ namespace ResultsHistory
             return null;
         }
 
-        private static ParquetOptions Options() { UseManagedCodecs(); return new ParquetOptions(); }
+        internal static ParquetOptions Options() { UseManagedCodecs(); return new ParquetOptions(); }
 
         private static bool _codecsChecked, _managedZstd;
 

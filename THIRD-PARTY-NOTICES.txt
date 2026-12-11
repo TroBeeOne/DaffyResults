@@ -59,7 +59,7 @@ SOFTWARE.
 ================================================================================
 Parquet.Net 5.4.0
 https://www.nuget.org/packages/Parquet.Net/5.4.0
-Shipped as Parquet.dll inside ResultsHistory.vsix (used for loading Parquet files into temp tables).
+Shipped as Parquet.dll inside ResultsHistory.vsix (used for loading and exporting Parquet files).
 ================================================================================
 
 MIT License
@@ -87,7 +87,7 @@ SOFTWARE.
 ================================================================================
 IronCompress 1.7.0
 https://www.nuget.org/packages/IronCompress/1.7.0
-Shipped as IronCompress.dll inside ResultsHistory.vsix (decompression for Parquet files; only its managed code is used, its native library is not shipped). Copyright Ivan Gavryliuk. Licensed under the Apache License, Version 2.0:
+Shipped as IronCompress.dll inside ResultsHistory.vsix (compression for Parquet files; only its managed code is used, its native library is not shipped). Copyright Ivan Gavryliuk. Licensed under the Apache License, Version 2.0:
 ================================================================================
 
 Apache License

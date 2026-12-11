@@ -1,6 +1,6 @@
 # DaffyResults: Results History for SSMS 22
 
-This extension keeps a read-only copy of each query's result sets in a dockable **Results History** window. Each result set gets its own tab with a close button (✕). Tabs belong to the query window they came from. They disappear when you close the tab or that query window. Nothing is written to disk unless you export to Excel. (The Plan Viewer keeps WebView2's own browser settings in `%LOCALAPPDATA%\DaffyResults\WebView2`; no plans or results go there.)
+This extension keeps a read-only copy of each query's result sets in a dockable **Results History** window. Each result set gets its own tab with a close button (✕). Tabs belong to the query window they came from. They disappear when you close the tab or that query window. Nothing is written to disk unless you export to Excel or Parquet. (The Plan Viewer keeps WebView2's own browser settings in `%LOCALAPPDATA%\DaffyResults\WebView2`; no plans or results go there.)
 
 SSMS does not officially support third-party extensions, and this extension reads non-public SSMS internals. All of those internals are named in `src\ResultsHistory\SsmsInternals.cs`. An SSMS update can stop it working; if SSMS internals it needs are missing, it turns itself off and SSMS keeps working.
 
@@ -47,7 +47,7 @@ The rest of this README is for building from source and for details.
 
 - SSMS 22 (tested with 22.12.1, built on the Visual Studio 2026 shell), x64.
 - Plan Viewer only: the Microsoft Edge WebView2 Runtime, which Windows 11 and current Windows 10 include.
-- To build: Visual Studio 2026 with the "Visual Studio extension development" workload, plus the .NET SDK (installed with it).
+- To build: Visual Studio 2026 with the "Visual Studio extension development" workload, plus the .NET SDK (installed with it). SSMS 22 must be installed too: the build refers to a few of its assemblies.
 
 ## Build
 
@@ -134,6 +134,14 @@ SSMS 22 has **no** `/safemode` switch. It rejects it as an unknown switch.
     - The viewer uses the Microsoft Edge WebView2 runtime that SSMS already uses (built into Windows 11 and current Windows 10). It starts when you open a plan, uses about 110 MB while open, and stops completely when you close the viewer. The page comes from the extension's own folder and cannot load anything from the network. Plans stay in memory: WebView2 runs in private mode, and its settings folder (`%LOCALAPPDATA%\DaffyResults\WebView2`, a few MB) holds browser settings only, never plans or results.
     - Plans count toward the history memory limit (one copy per run) and go away with their tabs.
 
+12. **Export a table as Parquet.** In **Object Explorer**, right-click a table and choose **Export as Parquet…**. It writes the whole table to one `.parquet` file.
+    - **Nothing is read until you confirm.** A window shows the server, database and table, the approximate size (from SQL Server's metadata), the columns that will be converted, and the file you choose. **Cancel** is the default button. Tables of 10 million rows or 5 GB and up get a stronger warning.
+    - It reads the table over its own connection, with the same login as Object Explorer. SSMS waits while it runs; **Cancel** stops it. The file gets its name only when it is complete, so a cancelled or failed export leaves nothing behind and doesn't touch a file it would have replaced.
+    - **Exact:** whole numbers, `decimal`/`numeric` and `money` (with their precision and scale), `real`, `float`, `bit`, `date`, `datetime`, text and binary.
+    - **Converted:** `datetime2(7)` and `time(7)` are cut to microseconds; `datetimeoffset` becomes a UTC timestamp; `uniqueidentifier`, `xml`, `hierarchyid`, `geography`, `geometry`, `sql_variant` and `json` become text. Other CLR types are left out.
+    - **Decimals:** a value with more than about 28 digits, or a column with more than 28 decimal places, stops the export rather than being rounded.
+    - Rows that other sessions change during the export may be only partly captured.
+
 Results History only has what SSMS kept: SSMS cuts non-XML values at 65,535 characters and XML at 2 MB by default (**Tools → Options → Query Results → SQL Server → Results to Grid → Maximum characters retrieved**).
 
 **Closing the Results History window (its ✕) clears all captured history from memory, for every query window.** History stays on for each query window, so the next captured run reopens the window starting again at Result 1, without taking focus from your query window. To stop that, turn history off for the query window.
@@ -167,12 +175,13 @@ All limits live in `src\ResultsHistory\Limits.cs`:
 | Characters shown per value | 250 (compact view; the full value is kept) |
 | UI-thread copy budget per run | 100 ms. The rest is copied in the background. |
 | Execution plan kept per run | up to about 64 MB (estimated); larger plans are not kept, SSMS still shows them |
+| Parquet export memory | one row group at a time: 250,000 rows or about 64 MB, whichever comes first |
 
 ## Diagnostics
 
 Diagnostics go to **View → Output → "Results History"**: lifecycle events and errors only. Result data and connection strings are never logged.
 
-Test hooks (`ResultsHistory.TestFailCaptures`, `TestSlowCopy`, `TestDumpState`, `TestCloseFirstTab`, `TestExport`, `TestSearch`, `TestImportExcel`, `TestShowPlan`) only work when SSMS is started with the environment variable `RESULTSHISTORY_TESTHOOKS=1`. `tools\SpikeDriver.ps1` drives SSMS through DTE for the acceptance tests.
+Test hooks (`ResultsHistory.TestFailCaptures`, `TestSlowCopy`, `TestDumpState`, `TestCloseFirstTab`, `TestExport`, `TestSearch`, `TestImportExcel`, `TestShowPlan`, `TestParquetExport`) only work when SSMS is started with the environment variable `RESULTSHISTORY_TESTHOOKS=1`. `tools\SpikeDriver.ps1` drives SSMS through DTE for the acceptance tests.
 
 ## License
 
@@ -182,7 +191,7 @@ Copyright (c) 2026 TroBeeOne. Released under the [MIT License](LICENSE). The lic
 
 Excel export and Excel loading use [Sylvan.Data.Excel](https://github.com/MarkPflug/Sylvan.Data.Excel) 0.5.8, and CSV loading uses [Sylvan.Data.Csv](https://github.com/MarkPflug/Sylvan) 1.4.4, both by Mark Pflug, MIT License. `Sylvan.Data.Excel.dll` and `Sylvan.Data.Csv.dll` ship inside the VSIX next to `ResultsHistory.dll`; they have no other dependencies.
 
-Parquet loading uses [Parquet.Net](https://www.nuget.org/packages/Parquet.Net/5.4.0) 5.4.0 (MIT) and, for decompression, IronCompress 1.7.0 (Apache-2.0; only its managed code, its native library is not shipped), [Snappier](https://github.com/brantburnett/Snappier) 1.3.3 (BSD-3-Clause) and [ZstdSharp](https://github.com/oleg-st/ZstdSharp) 0.8.6 (MIT), plus Microsoft's Microsoft.IO.RecyclableMemoryStream, System.Linq.AsyncEnumerable and Microsoft.Bcl.Memory (MIT). All are managed code and ship inside the VSIX. The framework libraries they need (System.Memory, System.Text.Json and others) are not shipped: SSMS already has them.
+Parquet loading and export use [Parquet.Net](https://www.nuget.org/packages/Parquet.Net/5.4.0) 5.4.0 (MIT) and, for compression, IronCompress 1.7.0 (Apache-2.0; only its managed code, its native library is not shipped), [Snappier](https://github.com/brantburnett/Snappier) 1.3.3 (BSD-3-Clause) and [ZstdSharp](https://github.com/oleg-st/ZstdSharp) 0.8.6 (MIT), plus Microsoft's Microsoft.IO.RecyclableMemoryStream, System.Linq.AsyncEnumerable and Microsoft.Bcl.Memory (MIT). All are managed code and ship inside the VSIX. The framework libraries they need (System.Memory, System.Text.Json and others) are not shipped: SSMS already has them.
 
 The full license texts are in [THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt), which is also included in the VSIX and installed with the extension.
 

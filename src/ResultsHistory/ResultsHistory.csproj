@@ -9,7 +9,7 @@
     <Authors>TroBeeOne</Authors>
     <Product>Results History for SSMS</Product>
     <Copyright>Copyright (c) 2026 TroBeeOne. MIT License.</Copyright>
-    <Version>0.4.0</Version>
+    <Version>0.6.0</Version>
     <VSSDKBuildToolsAutoSetup>true</VSSDKBuildToolsAutoSetup>
     <GeneratePkgDefFile>true</GeneratePkgDefFile>
     <DeployExtension>false</DeployExtension>
@@ -54,6 +54,17 @@
     <Reference Include="PresentationFramework" />
     <Reference Include="WindowsBase" />
     <Reference Include="System.Xaml" />
+  </ItemGroup>
+
+  <!-- SSMS 22's own assemblies (Object Explorer menu and connections): compile only, never shipped. -->
+  <PropertyGroup>
+    <SsmsIde Condition="'$(SsmsIde)' == ''">$(ProgramW6432)\Microsoft SQL Server Management Studio 22\Release\Common7\IDE</SsmsIde>
+  </PropertyGroup>
+  <ItemGroup>
+    <Reference Include="SqlWorkbench.Interfaces" HintPath="$(SsmsIde)\SqlWorkbench.Interfaces.dll" Private="false" SpecificVersion="false" />
+    <Reference Include="Microsoft.SqlServer.Management.Sdk.SqlStudio" HintPath="$(SsmsIde)\Microsoft.SqlServer.Management.Sdk.SqlStudio.dll" Private="false" SpecificVersion="false" />
+    <Reference Include="Microsoft.SqlServer.ConnectionInfo" HintPath="$(SsmsIde)\Microsoft.SqlServer.ConnectionInfo.dll" Private="false" SpecificVersion="false" />
+    <Reference Include="Microsoft.SqlServer.RegSvrEnum" HintPath="$(SsmsIde)\Microsoft.SqlServer.RegSvrEnum.dll" Private="false" SpecificVersion="false" />
   </ItemGroup>
 
   <ItemGroup>

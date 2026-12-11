@@ -17,7 +17,7 @@ namespace ResultsHistory
 {
     [PackageRegistration(UseManagedResourcesOnly = true, AllowsBackgroundLoading = true)]
     [Guid(PackageGuidString)]
-    [ProvideMenuResource("Menus.ctmenu", 8)]
+    [ProvideMenuResource("Menus.ctmenu", 9)]
     [ProvideAutoLoad(VSConstants.UICONTEXT.ShellInitialized_string, PackageAutoLoadFlags.BackgroundLoad)]
     [ProvideToolWindow(typeof(HistoryToolWindow), Style = VsDockStyle.Tabbed, Window = "34E76E81-EE4A-11D0-AE2E-00A0C90FFFC3", Transient = true)]
     [ProvideToolWindow(typeof(PlanViewerToolWindow), Style = VsDockStyle.Float, Width = 1400, Height = 900, Transient = true)]
@@ -101,6 +101,8 @@ namespace ResultsHistory
                 // Test only: the Plan Viewer. Argument: "[tab=N][|png=path][|dock|float|close|tabs]" (see TestShowPlan).
                 Add(mcs, 0x0209, (s, e) => TestShowPlan((e as OleMenuCmdEventArgs)?.InValue as string), TestStatus);
 
+                // Test only: the Object Explorer menu and the Parquet export (see ObjectExplorerMenu.Test).
+                Add(mcs, 0x020B, (s, e) => ObjectExplorerMenu.Test(this, (e as OleMenuCmdEventArgs)?.InValue as string), TestStatus);
                 _monSel = (IVsMonitorSelection)await GetServiceAsync(typeof(SVsShellMonitorSelection));
                 _monSel.AdviseSelectionEvents(this, out _selCookie);
                 _rdt = (IVsRunningDocumentTable)await GetServiceAsync(typeof(SVsRunningDocumentTable));
@@ -112,6 +114,9 @@ namespace ResultsHistory
 
                 if (_monSel.GetCurrentElementValue((uint)VSConstants.VSSELELEMID.SEID_DocumentFrame, out var cur) == 0 && cur is IVsWindowFrame f)
                     OnDocumentFrameActivated(f);
+
+                // Its own try: it needs SSMS assemblies, and without them only this menu item should be missing.
+                try { ObjectExplorerMenu.Attach(this); } catch (Exception ex) { Log.Error("Object Explorer menu", ex); }
 
                 Log.Info($"loaded (enabled={Enabled}, testHooks={_testHooks})");
             }
@@ -126,7 +131,7 @@ namespace ResultsHistory
         {
             var cmd = new OleMenuCommand((s, e) => Guard("command " + id, () => exec(s, e)), new CommandID(CmdSet, id));
             if (status != null) cmd.BeforeQueryStatus += (s, e) => Guard("status " + id, () => status(s, e));
-            if (id == 0x0104 || id == 0x0205 || id == 0x0207 || id == 0x0209) cmd.ParametersDescription = "$";   // commands that take an argument
+            if (id == 0x0104 || id == 0x0205 || id == 0x0207 || id == 0x0209 || id == 0x020B) cmd.ParametersDescription = "$";   // commands that take an argument
             mcs.AddCommand(cmd);
         }
 

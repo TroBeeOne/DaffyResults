@@ -18,6 +18,14 @@ namespace ResultsHistory
         /// <summary>Largest Excel or CSV file the import dialog reads (it is held in memory while the dialog is open). Parquet has no limit: it is read from disk.</summary>
         public const long ExcelImportMaxFileBytes = 200L * 1024 * 1024;
 
+        /// <summary>Parquet export: a row group is written (and its memory freed) at this many rows or about this many bytes.</summary>
+        public const int ParquetExportRowsPerGroup = 250_000;
+        public const long ParquetExportBytesPerGroup = 64L * 1024 * 1024;
+
+        /// <summary>Parquet export: tables at least this big get a stronger warning before the export.</summary>
+        public const long ParquetExportWarnRows = 10_000_000;
+        public const long ParquetExportWarnBytes = 5L * 1024 * 1024 * 1024;
+
         /// <summary>Characters of a value shown in the grid (compact view). The full value is kept and copied.</summary>
         public const int DisplayChars = 250;
 
