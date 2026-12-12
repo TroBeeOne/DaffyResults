@@ -660,7 +660,7 @@ namespace ResultsHistory
                         var col = _set.Cols[c];
                         _data[c] = null;
                         if (col.PartitionIndex >= 0 || !fields.TryGetValue(col.SourceName, out var field)) continue;
-                        var data = Sync(() => group.ReadColumnAsync(field, Ct)).Data;
+                        var data = Sync(() => ParquetDeltaColumns.ReadAsync(_reader, group, _group, field, Ct));
                         if (data.Length != _rowCount)
                             throw new InvalidDataException($"Column \"{col.SourceName}\" in {Path.GetFileName(_set.Files[_file].Path)} has {data.Length:N0} values for {_rowCount:N0} rows.");
                         _data[c] = data;

@@ -121,6 +121,7 @@ SSMS 22 has **no** `/safemode` switch. It rejects it as an unknown switch.
         - **Files that differ:** columns are matched by name. A column missing from some files is NULL in their rows, and compatible types widen (for example `int` in older files and `bigint` in newer ones gives `bigint`). If the same column is text in one file and a number in another, the dialog says which files and nothing is loaded.
         - **Nested columns** (lists, structs, maps) are left out; the dialog lists them. Everything else loads.
         - **Compression:** Snappy, Gzip, Zstd and uncompressed files. LZ4, Brotli and LZO files are refused with a message.
+        - **Encodings:** delta-encoded dates, timestamps, times and decimals (`DELTA_BINARY_PACKED`, which writers such as Spark use with Parquet v2 pages) load since 0.6.1.
         - **Delta Lake and Iceberg folders are refused.** Their folders also hold Parquet files that are no longer part of the table, so loading the files would give wrong rows. Export them to plain Parquet first.
         - Parquet is read from disk as it loads, about one row group at a time, so there is no file size limit. The tables live in `tempdb`, so mind its size for very large loads.
 

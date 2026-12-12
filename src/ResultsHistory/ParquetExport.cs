@@ -248,7 +248,8 @@ namespace ResultsHistory
             try
             {
                 var writers = t.Columns.Where(c => !c.LeftOut).Select(WriterFor).ToArray();
-                // Delta-packed timestamps can't be read back by this Parquet.Net version (our own import), so write them plain.
+                // Parquet.Net 5.4.0 can't decode delta-packed timestamps (import works around it since 0.6.1; 0.6.0 and
+                // readers built on this Parquet.Net can't), so write them plain.
                 var options = ParquetImport.Options();
                 options.UseDeltaBinaryPackedEncoding = !HasMicros(t);
                 using (var cmd = Command(conn, SelectSql(t), timeout: 0))   // no timeout; Cancel stops it
